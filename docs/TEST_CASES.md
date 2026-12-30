@@ -27,11 +27,20 @@ Use the supplied agreement with the original playbook. Check the evidence and de
 
 ## Automated Backend Tests
 
-```powershell
-backend\.venv\Scripts\python.exe -m pytest backend\tests -q --rootdir=backend
+Run from `backend/` with the virtual environment activated after [installing dependencies](../README.md#run-locally). No provider keys are needed.
+
+```bash
+python -m pytest -q
 ```
 
-**Latest Result:** `95 passed, 0 failed, 2 warnings` — includes:
+For a focused check of the notice-period mix-up, escalation policy and citation validation, run this subset. It passed all 29 tests on revision `61b5681`.
+
+```bash
+python -m pytest -q tests/test_obligation_mapping.py tests/test_escalation_triage.py tests/test_contract_chat.py
+```
+
+**104 passed, 0 failed** on [revision 61b5681](https://github.com/shaueyakitawat/ClauseLens-AI/commit/61b5681e52986e7e1346a03d3c2c27739f12ce74). The independent run used Python 3.12. Python 3.11 syntax was checked separately. Warning counts vary by dependency version.
+
 - Phase 1–3 tests: `42` passed
 - Escalation triage tests (`test_escalation_triage.py`): `8` passed
 - Coverage reconciliation & recovery reliability tests (`test_coverage_reliability.py`): `9` passed
@@ -40,6 +49,7 @@ backend\.venv\Scripts\python.exe -m pytest backend\tests -q --rootdir=backend
 - Context-aware redline validation tests (`test_context_redline_validation.py`): `6` passed
 - Groq semantic fallback, synthesis tolerance & unit normalization tests (`test_groq_fallback.py`, covering cases 1–14): `10` test functions passed
 - Audit regression fixes (`test_audit_fixes.py`: coverage preservation across decisions, rejected overlap cleanup, escalation override notes): `3` passed
+- [Chat tests](../backend/tests/test_contract_chat.py) cover nine cases including provider failure, review immutability, fabricated quotations, mismatched sources and mixed citation quality.
 
 ## Controlled Live Groq Fallback Integration Test (Gemini 503 SIMULATED)
 
