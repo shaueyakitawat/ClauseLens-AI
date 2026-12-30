@@ -22,7 +22,16 @@ from app.models.finding import (
 )
 from app.models.playbook import ConstraintOperator, PlaybookRule, RuleConstraint
 from app.tools.evidence_validator import verify_source_quote
-from app.tools.rule_evaluator import canonicalize_unit, evaluate_single_constraint
+from app.tools.obligation_types import (
+    ObligationType,
+    extract_quantities_from_text,
+    normalize_obligation_type,
+)
+from app.tools.rule_evaluator import (
+    canonicalize_unit,
+    check_obligation_compatibility,
+    evaluate_single_constraint,
+)
 
 _VAGUE_ADVICE_PATTERNS = (
     re.compile(r"^\s*consider\s+", re.IGNORECASE),
@@ -201,6 +210,151 @@ def _select_constraint(rule: Optional[PlaybookRule], constraint_id: Optional[str
     return None
 
 
+def _local_obligation_context(text: str, start: int, end: int) -> str:
+    """Extract the narrowest sentence/sub-clause containing span [start, end]."""
+    left = max(
+        text.rfind(".", 0, start),
+        text.rfind(";", 0, start),
+        text.rfind("\n", 0, start),
+    )
+    right_candidates = [
+        idx
+        for idx in (text.find(".", end), text.find(";", end), text.find("\n", end))
+        if idx != -1
+    ]
+    right = min(right_candidates) if right_candidates else len(text)
+    window = text[left + 1 : right].strip()
+
+    # Further narrow compound clauses separated by ", unless " / ", renewing " / ", automatically ".
+    rel_start = max(0, start - (left + 1))
+    rel_end = min(len(window), end - (left + 1))
+    if "," in window:
+        split_markers = (
+            ", unless ",
+            ", renewing ",
+            ", automatically ",
+            ", and either ",
+            ", provided ",
+        )
+        segments: List[Tuple[int, int]] = [(0, len(window))]
+        for marker in split_markers:
+            next_segs: List[Tuple[int, int]] = []
+            for s, e in segments:
+                chunk = window[s:e]
+                idx = chunk.lower().find(marker)
+                if idx != -1:
+                    next_segs.append((s, s + idx))
+                    next_segs.append((s + idx + 1, e))
+                else:
+                    next_segs.append((s, e))
+            segments = next_segs
+        for s, e in segments:
+            if s <= rel_start and rel_end <= e:
+                narrow = window[s:e].strip(" ,")
+                if narrow:
+                    return narrow
+    return window
+
+
+def _extract_contextual_quantities(
+    text: str,
+    rule: Optional[PlaybookRule],
+    constraint: Optional[RuleConstraint],
+) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """Extract quantities tagged with their local canonical ObligationType & compatibility."""
+    parsed = extract_quantities_from_text(text)
+    raw_items: List[Dict[str, Any]] = parsed["quantities"]  # type: ignore[assignment]
+    conflicts: List[str] = parsed["conflicts"]  # type: ignore[assignment]
+    enriched: List[Dict[str, Any]] = []
+
+    for q in raw_items:
+        s = int(q["start"])
+        e = int(q["end"])
+        ctx = _local_obligation_context(text, s, e)
+        ob_type = normalize_obligation_type(None, action=ctx, source_quote=ctx).value
+        compat_status = "unknown"
+        if rule is not None and constraint is not None:
+            if ob_type == ObligationType.UNKNOWN.value:
+                compat_status = "unknown"
+            else:
+                probe = ExtractedObligation(
+                    obligation_id="ctx-probe",
+                    clause_id="C000",
+                    category=rule.category,
+                    obligation_type=ob_type,
+                    action=ctx,
+                    value=q["value"],
+                    unit=str(q["unit"]),
+                    source_quote=ctx,
+                    evidence_verified=True,
+                )
+                compat = check_obligation_compatibility(probe, rule, constraint)
+                compat_status = "compatible" if compat["compatible"] else "incompatible"
+        enriched.append(
+            {
+                **q,
+                "unit": canonicalize_unit(str(q["unit"])),
+                "context": ctx,
+                "obligation_type": ob_type,
+                "compatibility": compat_status,
+            }
+        )
+    return enriched, conflicts
+
+
+def _select_obligation_quantity(
+    items: List[Dict[str, Any]],
+    *,
+    req_unit: Optional[str],
+    is_localized_single_obligation: bool,
+    constraint: RuleConstraint,
+) -> Tuple[Optional[Dict[str, Any]], str]:
+    """Select the single quantity genuinely belonging to `constraint`'s obligation type.
+
+    Returns: (selected_item_or_None, status_reason)
+    Never blindly picks the first number sharing the same unit!
+    """
+    compat = [
+        q for q in items if q["compatibility"] == "compatible"
+    ]
+    if len(compat) == 1:
+        return compat[0], "MATCHED_COMPATIBLE"
+    if len(compat) > 1:
+        return None, "AMBIGUOUS_MULTIPLE_COMPATIBLE"
+
+    # Reject any selection when only incompatible canonical obligations exist (e.g. PAYMENT vs TERMINATION).
+    unknown_same_unit = [
+        q
+        for q in items
+        if q["compatibility"] == "unknown"
+        and (req_unit is None or q["unit"] == req_unit)
+    ]
+    incompat_same_unit = [
+        q
+        for q in items
+        if q["compatibility"] == "incompatible"
+        and (req_unit is None or q["unit"] == req_unit)
+    ]
+    if incompat_same_unit and not unknown_same_unit:
+        return None, "ONLY_INCOMPATIBLE_OBLIGATIONS"
+
+    # Localized minimal edit safeguard: allow ONLY when target & replacement each contain
+    # a single unclassified quantity with no incompatible obligation competing for the constraint.
+    if (
+        is_localized_single_obligation
+        and len(unknown_same_unit) == 1
+        and not incompat_same_unit
+        and constraint.applicable_obligation_types
+    ):
+        chosen = dict(unknown_same_unit[0])
+        chosen["obligation_type"] = constraint.applicable_obligation_types[0]
+        return chosen, "MATCHED_LOCALIZED_SINGLE"
+
+    if len(unknown_same_unit) >= 1:
+        return None, "AMBIGUOUS_CONTEXT"
+    return None, "NO_TARGET_QUANTITY"
+
+
 def validate_redline(
     finding: Finding,
     original_document_text: str,
@@ -309,54 +463,96 @@ def validate_redline(
                 )
             )
 
-    # B. Numerical policy validation against active playbook constraint.
+    # B. Context-aware numerical policy validation against active playbook constraint.
     orig_target_text = target_span["matched_text"] or target_candidate or ""
-    target_nums = extract_numeric_values_from_text(orig_target_text)
-    rep_nums = extract_numeric_values_from_text(rep_text)
+    selected = _select_constraint(rule, finding.constraint_id)
+    selected_rule = rule if selected else None
+    selected_constraint = selected[1] if selected else None
+
+    target_ctx_nums, target_conflicts = _extract_contextual_quantities(
+        orig_target_text, selected_rule, selected_constraint
+    )
+    rep_ctx_nums, rep_conflicts = _extract_contextual_quantities(
+        rep_text, selected_rule, selected_constraint
+    )
+    target_nums = target_ctx_nums
+    rep_nums = rep_ctx_nums
     post_edit_result: Optional[str] = None
 
-    selected = _select_constraint(rule, finding.constraint_id)
+    # Flag contradictory word-and-digit expressions inside the replacement itself (e.g., "thirty (15) days").
+    if rep_conflicts:
+        invalid_flag = True
+        msg = f"Conflicting word and digit quantities in replacement: {' '.join(rep_conflicts)}"
+        remaining_issues.append(msg)
+        checks.append(
+            ValidationCheckResult(check_name="word_digit_conflict_check", passed=False, message=msg)
+        )
+
     if selected and rule is not None:
         cid, constraint = selected
         if constraint.operator in {ConstraintOperator.GTE, ConstraintOperator.LTE, ConstraintOperator.EQ}:
             req_unit = canonicalize_unit(constraint.unit)
-            matching_rep_nums = [
-                n for n in rep_nums if req_unit is None or n["unit"] == req_unit
-            ]
-            if not matching_rep_nums:
-                review_flag = True
-                msg = (
-                    f"Could not extract a revised '{req_unit or 'numeric'}' value from "
-                    f"replacement text to verify {cid}."
-                )
+            is_localized_single = (
+                len(target_ctx_nums) == 1
+                and len(rep_ctx_nums) == 1
+                and target_ctx_nums[0]["compatibility"] != "incompatible"
+                and rep_ctx_nums[0]["compatibility"] != "incompatible"
+            )
+            chosen_rep, match_reason = _select_obligation_quantity(
+                rep_ctx_nums,
+                req_unit=req_unit,
+                is_localized_single_obligation=is_localized_single,
+                constraint=constraint,
+            )
+
+            if chosen_rep is None:
+                if match_reason == "ONLY_INCOMPATIBLE_OBLIGATIONS":
+                    review_flag = True
+                    msg = (
+                        f"Replacement contains only unrelated obligations for {cid} "
+                        f"({[q['obligation_type'] for q in rep_ctx_nums]}); "
+                        "target obligation could not be verified."
+                    )
+                elif match_reason in ("AMBIGUOUS_MULTIPLE_COMPATIBLE", "AMBIGUOUS_CONTEXT"):
+                    review_flag = True
+                    msg = (
+                        f"Could not unambiguously bind a revised quantity to {cid} "
+                        f"({match_reason}); routing replacement to human review."
+                    )
+                else:
+                    review_flag = True
+                    msg = (
+                        f"Could not extract a revised '{req_unit or 'numeric'}' value "
+                        f"belonging to {cid}'s obligation type."
+                    )
                 remaining_issues.append(msg)
                 checks.append(
-                    ValidationCheckResult(check_name="numerical_policy_check", passed=False, message=msg)
+                    ValidationCheckResult(
+                        check_name="numerical_policy_check",
+                        passed=False,
+                        message=msg,
+                        details={"match_reason": match_reason},
+                    )
                 )
             else:
-                # Re-run deterministic rule_evaluator on extracted revised value.
-                # When multiple same-unit numbers exist, pick the one matching the constraint context
-                # (prefer one that changed from target, else first).
-                changed = [
-                    n for n in matching_rep_nums
-                    if not any(t["value"] == n["value"] and t["unit"] == n["unit"] for t in target_nums)
-                ]
-                candidate_num = changed[0] if changed else matching_rep_nums[0]
                 probe_ob = ExtractedObligation(
                     obligation_id="redline-probe",
                     clause_id=finding.clause_id or "C000",
                     category=finding.category,
-                    action="Proposed replacement check",
-                    value=candidate_num["value"],
-                    unit=candidate_num["unit"],
+                    obligation_type=str(chosen_rep["obligation_type"]),
+                    action=str(chosen_rep["context"]),
+                    value=chosen_rep["value"],
+                    unit=chosen_rep["unit"],
+                    source_quote=str(chosen_rep["context"]),
                     evidence_verified=True,
                 )
+                # Keep semantic compatibility checking ENABLED!
                 ev = evaluate_single_constraint(
                     obligation=probe_ob,
                     rule=rule,
                     constraint=constraint,
                     constraint_id=cid,
-                    check_semantic_compatibility=False,
+                    check_semantic_compatibility=True,
                 )
                 post_edit_result = ev["comparison_result"]
                 if post_edit_result == "PASS":
@@ -365,8 +561,19 @@ def validate_redline(
                         ValidationCheckResult(
                             check_name="numerical_policy_check",
                             passed=True,
-                            message=f"Revised value passes {cid}: {ev['explanation']}",
+                            message=(
+                                f"Context-matched {chosen_rep['obligation_type']} value passes "
+                                f"{cid}: {ev['explanation']}"
+                            ),
+                            details={"match_reason": match_reason, "matched_quote": chosen_rep["raw"]},
                         )
+                    )
+                elif post_edit_result == "OBLIGATION_MISMATCH":
+                    review_flag = True
+                    msg = f"Semantic obligation mismatch for {cid}: {ev['explanation']}"
+                    remaining_issues.append(msg)
+                    checks.append(
+                        ValidationCheckResult(check_name="numerical_policy_check", passed=False, message=msg)
                     )
                 else:
                     invalid_flag = True
@@ -411,19 +618,43 @@ def validate_redline(
                 )
             )
 
-    # C. Preservation checks: unrelated numbers, party names, newly introduced commercial terms.
+    # C. Preservation checks: unrelated obligations (EVEN sharing identical units!), party names, new terms.
     req_unit = canonicalize_unit(selected[1].unit) if selected else None
     unrelated_target_nums = [
-        t for t in target_nums if req_unit is None or t["unit"] != req_unit
+        t
+        for t in target_ctx_nums
+        if t["compatibility"] == "incompatible"
+        or (t["compatibility"] == "unknown" and (req_unit is None or t["unit"] != req_unit))
     ]
-    missing_unrelated = [
-        t for t in unrelated_target_nums
-        if not any(r["value"] == t["value"] and r["unit"] == t["unit"] for r in rep_nums)
-    ]
-    if missing_unrelated and orig_target_text:
+    missing_or_altered_unrelated: List[Dict[str, Any]] = []
+    for t in unrelated_target_nums:
+        t_type = t["obligation_type"]
+        if t_type != ObligationType.UNKNOWN.value:
+            # Must exist with matching semantic type AND exact same value & unit!
+            exact_ok = any(
+                r["obligation_type"] == t_type
+                and float(r["value"]) == float(t["value"])
+                and r["unit"] == t["unit"]
+                for r in rep_ctx_nums
+            )
+            if not exact_ok:
+                missing_or_altered_unrelated.append(t)
+        else:
+            exact_ok = any(
+                float(r["value"]) == float(t["value"]) and r["unit"] == t["unit"]
+                for r in rep_ctx_nums
+            )
+            if not exact_ok:
+                missing_or_altered_unrelated.append(t)
+
+    if missing_or_altered_unrelated and orig_target_text:
         review_flag = True
-        desc = ", ".join(f"{t['value']} {t['unit']}" for t in missing_unrelated)
-        msg = f"Unrelated numeric value(s) from original target not preserved in replacement: {desc}."
+        desc = ", ".join(
+            f"{t['value']} {t['unit']}"
+            + (f" ({t['obligation_type']})" if t["obligation_type"] != ObligationType.UNKNOWN.value else "")
+            for t in missing_or_altered_unrelated
+        )
+        msg = f"Unrelated numeric value(s) from original target not preserved unchanged in replacement: {desc}."
         remaining_issues.append(msg)
         checks.append(
             ValidationCheckResult(check_name="unrelated_numbers_preserved", passed=False, message=msg)
@@ -433,7 +664,7 @@ def validate_redline(
             ValidationCheckResult(
                 check_name="unrelated_numbers_preserved",
                 passed=True,
-                message="No unrelated numeric values dropped from target span.",
+                message="All unrelated numeric values and obligations preserved unchanged.",
             )
         )
 

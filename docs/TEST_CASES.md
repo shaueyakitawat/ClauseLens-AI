@@ -6,12 +6,20 @@
 backend\.venv\Scripts\python.exe -m pytest backend\tests -q --rootdir=backend
 ```
 
-**Latest Result:** `76 passed, 0 failed, 2 warnings` (2.45s) — includes:
+**Latest Result:** `82 passed, 0 failed, 2 warnings` (6.51s) — includes:
 - Phase 1–3 tests: `42` passed
 - Escalation triage tests (`test_escalation_triage.py`): `8` passed
 - Coverage reconciliation & recovery reliability tests (`test_coverage_reliability.py`): `9` passed
 - Semantic obligation mapping, tool validation & quote verification tests (`test_obligation_mapping.py`, Cases A–J + word/digit & qualifier checks): `12` passed
 - Offline resilience, trace cleanup, error normalization & graceful degradation tests (`test_resilience.py`): `5` passed
+- Context-aware redline validation tests (`test_context_redline_validation.py`): `6` passed
+
+## Readiness & Cross-Clause Consistency Verification (`rev-2c12d3ae213d`)
+
+- **Frontend unit tests (`node` + `esbuild`):** `intelligenceMetrics.test.mjs` and `readinessAndConsistency.test.mjs` both passed (covers cases 4–13: mandatory escalation, accepted-but-unverified, partial analysis, rejected suggestion, verified resolution, conflicting notice periods, identical-unit unrelated obligations, distinct triggers, distinct parties, opposing `DATA_OWNERSHIP`, and unverified evidence).
+- **Frontend build:** `tsc --noEmit` and `tsc -b && vite build` passed (`exit 0`, `1692` modules, `9.86s`).
+- **Playwright Chromium (0 extra API/Gemini calls):** `READINESS_AND_CONSISTENCY_VISIBLE=True`, `EXPAND_REMAINING_BLOCKERS=True`, `READINESS_NAV_TO_F005=True`, `H_OVERFLOW[1366x768]=False`, `H_OVERFLOW[1440x900]=False`, `CONSOLE_ERRORS=[]`, `PAGE_ERRORS=[]`.
+- **Additional screenshots:** `12_readiness_and_consistency.png`, `13_cross_clause_consistency.png`.
 
 ## Latest Live Verification (`rev-2c12d3ae213d`)
 

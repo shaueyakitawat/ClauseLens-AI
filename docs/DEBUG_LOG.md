@@ -152,3 +152,13 @@ Genuine issues encountered and resolved across Phases 1–3 of ClauseLens AI.
 - **Verification:**
   - `76 passed, 0 failed` (5 new offline simulated-failure tests in `backend/tests/test_resilience.py`); frontend `typecheck` and `vite build` passed (`1682` modules, `3.94s`).
   - Single fresh live run **`rev-2c12d3ae213d`** (`57.25 s`, `gemini-2.5-flash`, `6` API requests, `4` tool executions, `47,125` tokens): **`STATUS=COMPLETED`**, `COVERAGE=7/7`, `STUCK_RUNNING_EVENTS=[]`, `AUTO_SUGGEST=2` (`R002_C1`, `R003_C1`), `MANDATORY_ESCALATION=1` (`R006_C1` only), `REQUEST_CLARIFICATION=1` (`R007_C1`), `HUMAN_REVIEW=5` (`R001_C1` PASS w/ scope review, `R003_C2`, `R004_C1`, `R005_C1`, advisory `F009`).
+
+## Context-Aware Redline Validation, Readiness Assessment & Cross-Clause Consistency
+
+### 19. Blind First-Changed-Number Selection in Redline Validator & Verb Form Gap in Classifier
+- **Problem:** `redline_validator.py` previously selected the first changed number matching the constraint's unit and called `evaluate_single_constraint(..., check_semantic_compatibility=False)`. When a target span contained multiple obligations sharing the same unit (e.g., termination `7 days` + payment `15 days`), raising payment to `30 days` could falsely pass termination validation. Also, `_classify_from_text` in `obligation_types.py` checked `"termination"` but not the verb `"terminate"`, causing `"Either party may terminate for convenience upon 7 days' notice"` to normalize as `UNKNOWN`.
+- **Fix:**
+  1. Extended `backend/app/tools/redline_validator.py` with `_local_obligation_context`, `_extract_contextual_quantities`, and `_select_obligation_quantity`, keeping `check_semantic_compatibility=True`, checking word/digit conflicts in replacements, and verifying every unrelated obligation (including same-unit obligations) is preserved unchanged. Ambiguous/multi-obligation contexts route to `REQUIRES_REVIEW`; failing target obligations return `INVALID`.
+  2. Updated `_classify_from_text` in `backend/app/tools/obligation_types.py` to match both `"termination"` and `"terminate"` for convenience/cause notices.
+  3. Built frontend deterministic `readinessAssessment.ts` + `ContractReadinessPanel.tsx` and `crossClauseConsistency.ts` + `CrossClauseConsistencyPanel.tsx` (renamed from `.tsx` collision with `.ts` on Windows) reusing existing `ReviewResult.extraction` with zero new backend endpoints or Gemini calls.
+- **Verification:** `82 passed, 0 failed` (6 new tests in `test_context_redline_validation.py`), both frontend `.test.mjs` suites passed, `typecheck` + `vite build` passed (`1692` modules), and Playwright verified `rev-2c12d3ae213d` with `0` extra API calls and `0` console errors.

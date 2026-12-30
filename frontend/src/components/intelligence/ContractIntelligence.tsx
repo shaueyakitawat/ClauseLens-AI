@@ -3,7 +3,10 @@ import { AlertTriangle, ArrowRight } from 'lucide-react';
 import type { ReviewPreviewResponse, ReviewResult } from '@/types/api';
 import { Badge } from '@/components/ui/badge';
 import { AmendmentImpact } from './AmendmentImpact';
+import { ContractReadinessPanel } from './ContractReadinessPanel';
 import { ContractRiskMap } from './ContractRiskMap';
+import { detectCrossClauseConflicts } from './crossClauseConsistency';
+import { CrossClauseConsistency } from './CrossClauseConsistencyPanel';
 import {
   buildRiskGraph,
   computeAmendmentInsights,
@@ -12,6 +15,7 @@ import {
   computeTrustScorecard,
   type RiskMapFilter,
 } from './intelligenceMetrics';
+import { assessContractReadiness } from './readinessAssessment';
 import { ReviewImpact } from './ReviewImpact';
 import { TrustScorecard } from './TrustScorecard';
 
@@ -29,6 +33,8 @@ export function ContractIntelligence({
   const [filter, setFilter] = useState<RiskMapFilter>('all');
 
   const scorecard = useMemo(() => computeTrustScorecard(review), [review]);
+  const readiness = useMemo(() => assessContractReadiness(review, preview), [review, preview]);
+  const consistency = useMemo(() => detectCrossClauseConflicts(review), [review]);
   const graph = useMemo(() => buildRiskGraph(review, filter), [review, filter]);
   const impact = useMemo(() => computeReviewImpact(review, preview), [review, preview]);
   const insights = useMemo(() => computeAmendmentInsights(review, preview), [review, preview]);
@@ -62,7 +68,10 @@ export function ContractIntelligence({
           </div>
         )}
 
-        {/* Top: Verification Scorecard */}
+        {/* Top: Contract Readiness Assessment */}
+        <ContractReadinessPanel assessment={readiness} onSelectFinding={onSelectFinding} />
+
+        {/* Verification Scorecard */}
         <TrustScorecard metrics={scorecard} />
 
         {/* Optional high-value deterministic Review Priorities strip */}
@@ -128,6 +137,14 @@ export function ContractIntelligence({
           <ReviewImpact impact={impact} />
           <AmendmentImpact insights={insights} onSelectFinding={onSelectFinding} />
         </div>
+
+        {/* Cross-Clause Consistency */}
+        <CrossClauseConsistency
+          conflicts={consistency.conflicts}
+          evaluatedObligationCount={consistency.evaluatedObligationCount}
+          dataAvailable={consistency.dataAvailable}
+          onSelectFinding={onSelectFinding}
+        />
       </div>
     </div>
   );

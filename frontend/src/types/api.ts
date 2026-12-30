@@ -403,6 +403,44 @@ export interface ReviewSummary {
   counts_by_confidence: Record<string, number>;
 }
 
+export interface ExtractedObligation {
+  obligation_id: string;
+  clause_id: string;
+  category: string;
+  obligation_type: string;
+  raw_obligation_type?: string | null;
+  subject_party?: string | null;
+  beneficiary_party?: string | null;
+  action: string;
+  value?: number | boolean | string | null;
+  unit?: string | null;
+  comparison_context?: string | null;
+  condition?: string | null;
+  exceptions: string[];
+  source_quote?: string | null;
+  source_start?: number | null;
+  source_end?: number | null;
+  evidence_verified: boolean;
+  ambiguity_notes: string[];
+  numeric_conflict: boolean;
+  numeric_conflict_detail?: string | null;
+}
+
+export interface ExtractedClause {
+  clause_id: string;
+  section_number?: string | null;
+  heading: string;
+  category: string;
+  original_text: string;
+  obligations: ExtractedObligation[];
+}
+
+export interface ContractExtraction {
+  document_id: string;
+  title: string;
+  clauses: ExtractedClause[];
+}
+
 export interface ReviewResult {
   review_id: string;
   document_id: string;
@@ -417,6 +455,7 @@ export interface ReviewResult {
   contract_metadata: Record<string, unknown>;
   playbook_snapshot?: Playbook | null;
   clauses: ContractClause[];
+  extraction?: ContractExtraction | null;
   findings: Finding[];
   proposed_edits: ProposedEdit[];
   edit_conflicts: EditConflict[];

@@ -155,9 +155,9 @@ def _classify_from_text(text: str) -> Optional[ObligationType]:
     if "renewal" in t and "notice" in t:
         return ObligationType.NON_RENEWAL_NOTICE_PERIOD
 
-    if "termination" in t and "convenience" in t:
+    if ("termination" in t or "terminate" in t) and "convenience" in t:
         return ObligationType.TERMINATION_FOR_CONVENIENCE_NOTICE
-    if "termination" in t and ("cause" in t or "breach" in t or "cure" in t):
+    if ("termination" in t or "terminate" in t) and ("cause" in t or "breach" in t or "cure" in t):
         return ObligationType.TERMINATION_FOR_CAUSE_NOTICE
 
     if any(p in t for p in ("without penalty", "penalty-free", "penalty free", "cancellation penalty", "cancellable")):
