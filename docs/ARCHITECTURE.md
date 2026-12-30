@@ -61,6 +61,12 @@ The [decision service](../backend/app/services/redline_service.py) applies accep
 
 A retry from the partial-review screen creates a new review. The failed stage and trace distinguish a provider failure from a policy deviation. For model attribution during fallback, inspect the provider events in the trace, since aggregate metadata can retain the primary model name.
 
+## Ask ClauseLens
+
+The [review drawer](../frontend/src/components/review/AskClauseLensDrawer.tsx) sends a question to `POST /api/reviews/{review_id}/chat`. The [chat service](../backend/app/services/contract_chat_service.py) builds a bounded context from the saved review and recent exchanges. It uses Gemini independently of the review pipeline. Asking a question leaves the document and reviewer decisions unchanged.
+
+The server checks citations against that review. Truncated context, incomplete analysis or rejected references limit the grounding status. The [citation failure reproduction](DEBUG_LOG.md#a-valid-clause-id-hid-a-fabricated-quotation) explains the difference between verifying a source and verifying an interpretation. Groq recovery applies to the review's semantic step only.
+
 ## Client and storage
 
 The [Intelligence view](../frontend/src/components/intelligence/ContractIntelligence.tsx) derives its scorecard, relationships, amendment impact, readiness and bounded consistency checks from review and preview data. Switching tabs needs no new inference. The checks cover comparable extracted obligations and cannot prove the absence of all contradictions.
