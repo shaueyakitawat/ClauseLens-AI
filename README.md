@@ -107,7 +107,7 @@ npm run typecheck
 npm run build
 ```
 
-The [development test record](docs/TEST_CASES.md) reports **100 passing backend tests** and documents browser checks. A live Gemini sample run covered seven rules. A separate fallback test simulated a Gemini 503 locally and used real Groq inference against existing extraction results. These are individual observations, not an accuracy benchmark.
+The [development test record](docs/TEST_CASES.md) reports **104 passing backend tests** and documents browser checks. A live Gemini sample run covered seven rules. A separate fallback test simulated a Gemini 503 locally and used real Groq inference against existing extraction results. These are individual observations, not an accuracy benchmark.
 
 ## Inspect the implementation
 

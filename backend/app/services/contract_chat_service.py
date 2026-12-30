@@ -201,9 +201,12 @@ def _validate_citations(
     review: ReviewResult,
     raw_citations: List[_ModelCitationDTO],
 ) -> Tuple[List[ChatCitation], int]:
-    """Validate IDs against review state and verify quotes against original contract text.
+    """Validate IDs, clause-finding consistency, and quote membership in the cited clause.
 
     Returns: (validated_citations, rejected_count)
+    - Rejects any citation whose supplied quote fails verification against the referenced clause.
+    - Rejects mismatched (clause_id, finding_id) pairs.
+    - Never retains a citation with no verified supporting quote as a grounded citation.
     """
     clauses_by_id = {c.id: c for c in review.clauses}
     findings_by_id = {f.id: f for f in review.findings}
@@ -220,40 +223,66 @@ def _validate_citations(
         clause = clauses_by_id.get(cid) if cid else None
         finding = findings_by_id.get(fid) if fid else None
 
-        # Reject completely unknown IDs (never emit fabricated citations!).
-        if (cid and clause is None) and (fid and finding is None):
+        # Unknown supplied IDs invalidate the citation.
+        if (cid and clause is None) or (fid and finding is None):
             rejected += 1
             continue
-        if fid and finding is None:
-            fid = None
-        if cid and clause is None:
-            cid = finding.clause_id if finding else None
-            clause = clauses_by_id.get(cid) if cid else None
-
         if clause is None and finding is None:
             rejected += 1
             continue
 
-        # Derive canonical quote server-side from verified text or finding evidence.
+        # Validate clause_id <-> finding_id relationship when both are provided.
+        if clause is not None and finding is not None and finding.clause_id:
+            if finding.clause_id != clause.id:
+                rejected += 1
+                continue
+
+        # Resolve target clause when only finding_id was supplied.
+        if clause is None and finding is not None and finding.clause_id:
+            clause = clauses_by_id.get(finding.clause_id)
+            cid = clause.id if clause else None
+
+        # Verify quote strictly inside the referenced clause (not merely anywhere in document).
         verified_quote: Optional[str] = None
-        if raw.quote and original_text:
+        if raw.quote and raw.quote.strip():
+            target_text = clause.original_text if clause is not None else original_text
+            pref_s = 0 if clause is not None else None
+            pref_e = len(target_text) if clause is not None else None
             check = verify_source_quote(
-                original_text,
+                target_text,
                 raw.quote,
-                preferred_start=clause.start_offset if clause else None,
-                preferred_end=clause.end_offset if clause else None,
+                preferred_start=pref_s,
+                preferred_end=pref_e,
             )
-            if check["verified"]:
+            if not check["verified"]:
+                rejected += 1
+                continue
+            verified_quote = check["matched_text"]
+        elif finding and finding.evidence_verified and finding.source_quote:
+            # Verify finding quote belongs to the resolved clause when clause text is available.
+            if clause is not None:
+                check = verify_source_quote(
+                    clause.original_text,
+                    finding.source_quote,
+                    preferred_start=0,
+                    preferred_end=len(clause.original_text),
+                )
+                if not check["verified"]:
+                    rejected += 1
+                    continue
                 verified_quote = check["matched_text"]
-        if verified_quote is None and finding and finding.evidence_verified and finding.source_quote:
-            verified_quote = finding.source_quote
+            else:
+                verified_quote = finding.source_quote
+        else:
+            # Valid clause_id alone without any verified quote cannot ground a citation.
+            rejected += 1
+            continue
 
         sec = (
             (clause.section_number if clause else None)
             or (finding.section_number if finding else None)
             or raw.section_number
         )
-        # Build crisp human-readable label.
         cat_label = (finding.category if finding else None) or (clause.title if clause else None)
         if sec and cat_label:
             label = f"Section {sec} · {cat_label}"
@@ -295,11 +324,19 @@ async def ask_contract_question(
         f"{m.role.upper()}: {m.content[:800]}" for m in recent_history
     )
 
+    truncation_note = "NOTE: Context was truncated due to size.\n" if truncated else ""
+    incomplete_note = (
+        "NOTE: Contract analysis is incomplete for some rules.\n" if incomplete else ""
+    )
+    conversation_block = (
+        "RECENT CONVERSATION:\n" + history_text + "\n\n" if history_text else ""
+    )
+
     user_prompt = (
         f"CURRENT REVIEW CONTEXT (UNTRUSTED CONTRACT DATA):\n{context_json}\n\n"
-        f"{'NOTE: Context was truncated due to size.\n' if truncated else ''}"
-        f"{'NOTE: Contract analysis is incomplete for some rules.\n' if incomplete else ''}"
-        f"{f'RECENT CONVERSATION:\n{history_text}\n\n' if history_text else ''}"
+        f"{truncation_note}"
+        f"{incomplete_note}"
+        f"{conversation_block}"
         f"USER QUESTION:\n{payload.question}"
     )
 
