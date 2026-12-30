@@ -1,6 +1,10 @@
 # AI Usage Log
 
-This document records actual development work performed with the AI coding assistant across Phases 1–3 of ClauseLens AI.
+Antigravity was used for implementation, testing and debugging. ChatGPT assisted with requirements analysis, staged implementation prompts, review of code and execution reports, and repository documentation. The runtime providers are separate from those development tools.
+
+One example of supervision was the distinction between the contract term and the renewal notice. A tool call selected the 12-month term for a notice-period check. The correction added obligation-type compatibility and regression tests rather than relying on the model to pick the right number every time. See the [debugging log](DEBUG_LOG.md) and [mapping tests](../backend/tests/test_obligation_mapping.py).
+
+The entries below describe individual development stages. The later [browser verification](TEST_CASES.md) supersedes the initial Chrome attachment limitation.
 
 ## Phase 1 — Foundation, Architecture, Data Models & Scaffolding
 - Scaffolded modular `backend/`, `frontend/`, and `docs/` layout, sample contract, default 7-rule playbook, Pydantic v2 models, playbook validation, foundation APIs, temporary React connectivity UI, 15 pytest tests, and docs.
