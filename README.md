@@ -150,3 +150,8 @@ The [development test record](docs/TEST_CASES.md) reports **104 passing backend 
 - Reviewer identity is unauthenticated. An override records a decision, not proof of organizational authorization. Use an access-controlled demo environment.
 - Image-only PDFs need OCR. DOCX exports reconstruct accepted edits and include a separate review appendix. They do not preserve native Word Track Changes.
 - This evaluation prototype assists human review. It does not provide legal advice.
+
+## Live Demo
+
+- **Web App (Frontend):** [https://clause-lens-ai-iwoo.vercel.app](https://clause-lens-ai-iwoo.vercel.app)
+- **API Docs (Backend):** [https://clause-lens-ai-inky.vercel.app/docs](https://clause-lens-ai-inky.vercel.app/docs)
