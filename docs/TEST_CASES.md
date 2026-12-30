@@ -1,5 +1,30 @@
 # Test Cases & Verification Results
 
+These are development observations, not a CI run on every commit. Review IDs refer to the development SQLite database. For a fresh clone, follow the [setup instructions](../README.md#run-locally). The offline tests do not need a provider key.
+
+## Reproducing the frontend checks
+
+From `frontend/` after `npm ci` run the following commands.
+
+```bash
+node src/components/intelligence/intelligenceMetrics.test.mjs
+node src/components/intelligence/readinessAndConsistency.test.mjs
+npm run typecheck
+npm run build
+```
+
+## Sample review checks
+
+Use the supplied agreement with the original playbook. Check the evidence and decision for each obligation rather than relying on fixed finding IDs or ordering.
+
+| Change to test | Expected observation |
+| --- | --- |
+| Set termination notice to 30 days while leaving renewal notice at 10 days | Termination meets the inclusive boundary. Renewal still falls short. |
+| Keep Net 15 in the contract and simulate a threshold of 15 days | The simulated comparison passes. The saved review retains its original payment escalation. |
+| Change a payment value while leaving an insufficient termination notice unchanged | The termination amendment must not be verified as a correction. |
+| Remove the numeric notice period and use ambiguous wording | No invented number or automatic approval. |
+| Compare the vendor liability cap with the written maximum | Keep the arithmetic separate from unresolved party scope. |
+
 ## Automated Backend Tests
 
 ```powershell
@@ -29,14 +54,14 @@ backend\.venv\Scripts\python.exe -m pytest backend\tests -q --rootdir=backend
 - **Playwright Chromium (0 extra API/Gemini calls):** `READINESS_AND_CONSISTENCY_VISIBLE=True`, `EXPAND_REMAINING_BLOCKERS=True`, `READINESS_NAV_TO_F005=True`, `H_OVERFLOW[1366x768]=False`, `H_OVERFLOW[1440x900]=False`, `CONSOLE_ERRORS=[]`, `PAGE_ERRORS=[]`.
 - **Additional screenshots:** `12_readiness_and_consistency.png`, `13_cross_clause_consistency.png`.
 
-## Latest Live Verification (`rev-2c12d3ae213d`)
+## Recorded Live Gemini Verification (`rev-2c12d3ae213d`)
 
 - **Status:** `COMPLETED` (`57.25 s`, `gemini-2.5-flash`, `6` API requests, `4` tool executions, `47,125` tokens, `0` errors, `0` stuck `RUNNING` events)
 - **Coverage:** `7/7` evaluated (`0` partial, `0` unevaluated, `0` incomplete)
 - **Summary:** `9` findings — `AUTO_SUGGEST=2` (`R002_C1`, `R003_C1`), `MANDATORY_ESCALATION=1` (`R006_C1` only), `REQUEST_CLARIFICATION=1` (`R007_C1`), `HUMAN_REVIEW=5` (`R001_C1` numeric `PASS` w/ scope review, `R003_C2`, `R004_C1`, `R005_C1`, advisory `F009`)
 - **Numeric comparisons:** `R001_C1→O007` (`3 months <= 12 months` `PASS`), `R002_C1→O004` (`7 days >= 30 days` `FAIL`), `R003_C1→O003` (`10 days >= 30 days` `FAIL`), `R006_C1→O005` (`15 days >= 30 days` `FAIL`)
 
-## Prior Partial Live Run (`rev-d9b7040fbcd6`)
+## Prior Failed Live Run (`rev-d9b7040fbcd6`)
 
 - **Extraction:** `14/14` obligations extracted with `14/14` verbatim verified quotes and `0` numeric conflicts (`O001` `INITIAL_CONTRACT_TERM=12 months`, `O002` `RENEWAL_TERM_DURATION=12 months`, `O003` `NON_RENEWAL_NOTICE_PERIOD=10 days`, `O004` `TERMINATION_FOR_CONVENIENCE_NOTICE=7 days`, `O005` `PAYMENT_DUE_PERIOD=15 days`, `O006` `LATE_PAYMENT_INTEREST=2 percent`, `O007` `LIABILITY_CAP_FEE_PERIOD=3 months`).
 - **Round-1 Tool Call (`evaluate_numeric_constraints`):** `R001→O007` (`PASS`), `R002→O004` (`FAIL`), `R003→O003` (`R003_C1`: `FAIL`, `R003_C2`: `MISSING_VALUE`), `R006→O005` (`FAIL`) — `corrected_count=0`, `rejected_mapping_count=0`.
