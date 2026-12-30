@@ -218,3 +218,40 @@ export async function downloadReviewExport(
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   return filename;
 }
+
+export type GroundingStatus = 'GROUNDED' | 'PARTIALLY_GROUNDED' | 'INSUFFICIENT_EVIDENCE';
+
+export interface ChatMessagePayload {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface ChatCitation {
+  clause_id?: string | null;
+  section_number?: string | null;
+  quote?: string | null;
+  finding_id?: string | null;
+  label?: string | null;
+}
+
+export interface ContractChatResponse {
+  answer: string;
+  citations: ChatCitation[];
+  grounding_status: GroundingStatus;
+  suggested_questions: string[];
+  context_truncated: boolean;
+  incomplete_analysis: boolean;
+}
+
+export async function askContractQuestion(
+  reviewId: string,
+  question: string,
+  history: ChatMessagePayload[],
+): Promise<ContractChatResponse> {
+  const { data } = await apiClient.post<ContractChatResponse>(
+    `/reviews/${reviewId}/chat`,
+    { question, history: history.slice(-6) },
+    { timeout: 45000 },
+  );
+  return data;
+}

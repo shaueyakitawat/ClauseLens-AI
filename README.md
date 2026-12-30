@@ -15,6 +15,7 @@ ClauseLens compares a vendor agreement with a procurement playbook. Select a fin
 3. Select the termination finding. Compare the highlighted seven-day notice with the 30-day minimum. Inspect the proposed redline before accepting it. Open **Revised document** to inspect the change.
 4. Compare that with payment. Net 15 is a clear deviation, yet the playbook explicitly requires escalation. In **Policy Simulator**, change the payment threshold to 15 days and inspect the numerical result. The simulation leaves the original review unchanged.
 5. Open **Intelligence** and select a finding in the relationship map to return to its evidence. Export a DOCX draft with accepted changes and a review appendix.
+6. Select **Ask ClauseLens** in the review workspace header for evidence-grounded conversational Q&A with validated source citations and contextual follow-ups (single bounded request per question, non-mutating).
 
 Use the [sample contract](backend/app/data/sample_contract.txt) and [default playbook](backend/app/data/default_playbook.json) or supply your own text, TXT, text-based PDF or DOCX. Review IDs from development runs are local to their database.
 
@@ -106,7 +107,7 @@ npm run typecheck
 npm run build
 ```
 
-The [development test record](docs/TEST_CASES.md) reports **95 passing backend tests** and documents browser checks. A live Gemini sample run covered seven rules. A separate fallback test simulated a Gemini 503 locally and used real Groq inference against existing extraction results. These are individual observations, not an accuracy benchmark.
+The [development test record](docs/TEST_CASES.md) reports **100 passing backend tests** and documents browser checks. A live Gemini sample run covered seven rules. A separate fallback test simulated a Gemini 503 locally and used real Groq inference against existing extraction results. These are individual observations, not an accuracy benchmark.
 
 ## Inspect the implementation
 

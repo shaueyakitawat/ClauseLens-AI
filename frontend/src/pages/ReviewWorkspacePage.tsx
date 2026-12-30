@@ -8,6 +8,7 @@ import {
   FlaskConical,
   ListFilter,
   Loader2,
+  MessageSquareText,
   Network,
   PanelRightOpen,
   RotateCcw,
@@ -18,6 +19,7 @@ import { Drawer } from '@/components/ui/drawer';
 import { AgentActivityPanel } from '@/components/agent/AgentActivityPanel';
 import { ContractIntelligence } from '@/components/intelligence/ContractIntelligence';
 import { PolicySimulatorDrawer } from '@/components/playbook/PolicySimulatorDrawer';
+import { AskClauseLensDrawer } from '@/components/review/AskClauseLensDrawer';
 import { DocumentViewer, type DocumentViewMode } from '@/components/review/DocumentViewer';
 import { ExportMenu } from '@/components/review/ExportMenu';
 import { FindingInspector } from '@/components/review/FindingInspector';
@@ -72,6 +74,7 @@ export function ReviewWorkspacePage({
 
   const [activityOpen, setActivityOpen] = useState(false);
   const [simOpen, setSimOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
 
@@ -199,6 +202,10 @@ export function ReviewWorkspacePage({
     }
     onSetContextualActions(
       <div className="flex items-center gap-1.5">
+        <Button variant="subtle" size="sm" onClick={() => setChatOpen(true)}>
+          <MessageSquareText className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">Ask ClauseLens</span>
+        </Button>
         <Button variant="ghost" size="sm" onClick={() => setActivityOpen(true)}>
           <Activity className="h-3.5 w-3.5" />
           <span className="hidden md:inline">Agent Activity</span>
@@ -653,6 +660,23 @@ export function ReviewWorkspacePage({
           playbook={review.playbook_snapshot}
         />
       </Drawer>
+
+      <AskClauseLensDrawer
+        open={chatOpen}
+        onClose={() => setChatOpen(false)}
+        reviewId={review.review_id}
+        onSelectCitation={(citation) => {
+          const targetId =
+            citation.finding_id ||
+            (citation.clause_id
+              ? review.findings.find((f) => f.clause_id === citation.clause_id)?.id
+              : undefined);
+          if (targetId) {
+            handleSelectFindingFromIntelligence(targetId);
+            setChatOpen(false);
+          }
+        }}
+      />
 
       <Drawer
         open={mobileNavOpen}

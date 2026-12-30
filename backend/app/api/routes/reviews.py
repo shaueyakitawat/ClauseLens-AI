@@ -15,7 +15,12 @@ from app.models.review import (
     SimulationRequest,
     SimulationResponse,
 )
-from app.services.llm_service import GeminiService
+from app.services.contract_chat_service import (
+    ContractChatRequest,
+    ContractChatResponse,
+    ask_contract_question,
+)
+from app.services.llm_service import GeminiService, LLMServiceError
 from app.services.redline_service import (
     RedlineConflictError,
     apply_human_decision,
@@ -181,4 +186,40 @@ def simulate_review_policy(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={"code": err.code, "message": err.message},
+        ) from None
+
+
+@router.post("/{review_id}/chat", response_model=ContractChatResponse)
+async def chat_with_review(
+    request: Request,
+    review_id: str,
+    payload: ContractChatRequest,
+) -> ContractChatResponse:
+    """Evidence-grounded Q&A over a completed or partial review (non-mutating)."""
+    review = _get_review_or_404(request, review_id)
+    settings = get_settings()
+    llm_service = GeminiService(settings)
+    if not llm_service.is_configured():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "code": "PROVIDER_NOT_CONFIGURED",
+                "message": "AI provider is not configured for Ask ClauseLens.",
+            },
+        )
+    try:
+        return await ask_contract_question(
+            review=review,
+            payload=payload,
+            llm_service=llm_service,
+        )
+    except LLMServiceError as err:
+        code_status = (
+            status.HTTP_504_GATEWAY_TIMEOUT
+            if err.code.value == "TIMEOUT"
+            else status.HTTP_503_SERVICE_UNAVAILABLE
+        )
+        raise HTTPException(
+            status_code=code_status,
+            detail={"code": err.code.value, "message": err.message},
         ) from None
