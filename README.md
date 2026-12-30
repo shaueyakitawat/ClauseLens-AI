@@ -1,129 +1,128 @@
 # ClauseLens AI
 
-**Intelligent Contract Review & Policy Intelligence**
+**Contract redlining agent · Zycus AI PM Track B**
 
-ClauseLens AI is an enterprise SaaS evaluation prototype for analyzing counterparty-proposed contracts against configurable procurement playbooks. It is built for the Zycus Product Intern (AI PM Track) take-home assignment.
+ClauseLens compares a vendor agreement with a procurement playbook. Select a finding to inspect the exact contract language, the applicable rule and the proposed edit. A reviewer decides which changes enter the draft.
 
-> **Disclaimer:** ClauseLens AI is a simplified evaluation prototype and does not provide legal advice.
+[Run locally](#run-locally) · [Run the tests](#run-the-tests) · [Architecture](docs/ARCHITECTURE.md) · [Debugging log](docs/DEBUG_LOG.md) · [AI tool use](docs/AI_USAGE.md)
 
-## Current Status — Phase 4 Complete (Full-Stack Enterprise Prototype)
+![ClauseLens review workspace with contract evidence, suggested changes and reviewer actions](docs/screenshots/03_review_workspace.png)
 
-All four phases implemented and verified:
-- **Backend:** FastAPI, `google-genai==1.75.0` (`gemini-2.5-flash`), native function calling (4 allowlisted tools), document parser (TXT, PDF via lazy PyMuPDF + `pypdf`, DOCX w/ tables), policy reconciliation, independent redline validator, trust & escalation engine, immutable-offset safe redline service, audit trail, deterministic what-if simulator, and DOCX/JSON/Markdown exports.
-- **Frontend:** Enterprise React + TypeScript + Tailwind UI:
-  - **New Review (`/`)**: drag-and-drop PDF/DOCX/TXT upload, paste text, load sample agreement, active playbook summary, review settings
-  - **Live Analysis (`/review/:reviewId`)**: real-time polling, elapsed timer, indeterminate progress bar, live chronological trace events
-  - **3-Panel Review Workspace (`/review/:reviewId`)**: searchable/filterable Findings Navigator + collapsible Policy Coverage, serif Document Viewer (Original / Redlines w/ `diffWords` / Revised preview, Unicode-safe offsets), and Finding Inspector (actual vs. required table, "Why this decision?" checks, Accept/Reject/Edit/Escalate/Reset + explicit escalation override)
-  - **Agent Activity Drawer & Tab**: real Gemini request/tool/token metrics & expandable safe summaries
-  - **Policy Simulator Drawer**: zero-Gemini what-if threshold comparisons
-  - **Playbook Page (`/playbook`)**: edit thresholds, enable/disable rules, validate via backend API, session-scoped save
-  - **Exports**: downloadable `.docx` (draft + review appendix), `.json`, and `.md`
-- **Verification:** `41 passed, 0 failed` backend tests, frontend `typecheck` + `vite build` green, and live end-to-end Vite-proxy review verified (`rev-d4af84cab91e`).
+## Try the sample
 
-Pending / Known Notes:
-- Visual Chrome inspection & screenshots require Chrome remote debugging (`chrome://inspect/#remote-debugging`).
+1. Choose **Load sample agreement**, inspect the seven enabled rules and select **Run AI review**. A fresh review requires a Gemini key.
+2. Open **Agent Activity** to inspect model requests, tool arguments and results where recorded, and independent checks. The order and number of tool calls can vary.
+3. Select the termination finding. Compare the highlighted seven-day notice with the 30-day minimum. Inspect the proposed redline before accepting it. Open **Revised document** to inspect the change.
+4. Compare that with payment. Net 15 is a clear deviation, yet the playbook explicitly requires escalation. In **Policy Simulator**, change the payment threshold to 15 days and inspect the numerical result. The simulation leaves the original review unchanged.
+5. Open **Intelligence** and select a finding in the relationship map to return to its evidence. Export a DOCX draft with accepted changes and a review appendix.
 
-## Technology Stack
+Use the [sample contract](backend/app/data/sample_contract.txt) and [default playbook](backend/app/data/default_playbook.json) or supply your own text, TXT, text-based PDF or DOCX. Review IDs from development runs are local to their database.
 
-- **Frontend:** React 18, Vite 6, TypeScript 5, Tailwind CSS 3, shadcn/ui-compatible components, Lucide React, React Router 6, Axios, Framer Motion
-- **Backend:** Python 3, FastAPI, Uvicorn, Pydantic v2, pydantic-settings, python-dotenv, python-multipart, PyMuPDF, python-docx, httpx, pytest
-- **Storage:** Lightweight thread-safe in-memory store behind `SessionStore` abstraction
-- **Deployment Target:** Single-service FastAPI server serving the compiled React `frontend/dist` build
+## How review decisions work
 
-## Project Structure
+The application combines Gemini tool calling with Python checks. Evidence verification checks that a quotation occurs in the source. It cannot establish that a model interpreted that quotation correctly.
 
-```text
-ClauseLens-AI/
-  backend/
-    app/
-      api/routes/       # health, samples, playbook, reviews (501), exports (501)
-      agents/           # Phase 2+ orchestrator & specialist agent stubs
-      tools/            # Phase 2+ callable tool stubs
-      services/         # session_store, playbook_service, and Phase 2+ stubs
-      models/           # Pydantic v2 domain models and enums
-      prompts/          # Phase 2+ prompt templates
-      data/             # sample_contract.txt, default_playbook.json
-      config.py         # Environment-backed Settings
-      main.py           # FastAPI app factory + SPA static serving
-    tests/              # pytest foundation tests
-    requirements.txt
-    .env.example
-  frontend/
-    src/
-      components/       # ui, layout, contract, review, playbook, agent
-      pages/            # LandingPage, PlaceholderPage
-      services/         # Typed Axios API client
-      hooks/            # useBackendStatus
-      types/            # TypeScript interfaces mirroring backend models
-      utils/            # Tailwind class helper
-      styles/           # Design tokens & global CSS
-      App.tsx
-      main.tsx
-    package.json
-    .env.example
-  docs/
-    ARCHITECTURE.md
-    DEBUG_LOG.md
-    AI_USAGE.md
-    TEST_CASES.md
-  .gitignore
-  README.md
-```
+| Situation | Reviewer experience |
+| --- | --- |
+| A clearly identified notice period breaches an explicit threshold | Offer a localized change when evidence, scope and replacement checks pass. Acceptance remains a human action. |
+| Payment is shorter than Net 30 | Escalate even if the proposed wording passes validation. Confidence and permission to act are separate. |
+| A liability cap applies only to the vendor | Retain the literal arithmetic and flag unclear party scope. The playbook says **at most** 12 months, so three months passes that comparison. The reference notes describe a minimum. Confirm intent before rewriting the cap. |
+| A provision requires a neutral venue but no approved venue is supplied | Request clarification. Avoid inventing a jurisdiction. |
+| A required check could not run | Expose incomplete coverage. Preserve usable verified work when available. |
 
-## Development Setup
+**Coverage measures evaluation, not approval.** A completed review can still contain unresolved blockers. The Intelligence view separates accepted edits from independently verified resolutions.
 
-### 1. Environment Configuration
+![Contract readiness and verification metrics](docs/screenshots/12_readiness_and_consistency.png)
 
-Copy the example environment files (never commit real `.env` files or API keys):
+## Run locally
 
-```powershell
-Copy-Item backend\.env.example backend\.env
-Copy-Item frontend\.env.example frontend\.env
-```
+Use Python 3.11+ and Node.js 22.12+ with npm. The commands below start in the repository root. The backend reads `backend/.env`. The frontend uses the same-origin `/api` proxy.
 
-Phase 1 runs without setting `LLM_PROVIDER`, `LLM_API_KEY`, or `LLM_MODEL`.
+### 1. Install and configure the backend
 
-### 2. Backend Setup & Startup
+**Windows PowerShell**
 
 ```powershell
 cd backend
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-If `python` resolves to the Microsoft Store stub on Windows, invoke the installed interpreter directly (e.g. `C:\Users\<user>\AppData\Local\Python\bin\python.exe -m venv .venv`).
+**macOS or Linux**
 
-- Backend API: http://localhost:8000
-- Interactive Docs (Swagger UI): http://localhost:8000/docs
-- ReDoc: http://localhost:8000/redoc
+```bash
+cd backend
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+test -f .env || cp .env.example .env
+```
 
-### 3. Frontend Setup & Startup
+For a live review, set these values in `backend/.env`. Use a Gemini model available to your account that supports structured output and function calling. The example names the model used in development.
+
+```dotenv
+LLM_PROVIDER=gemini
+LLM_API_KEY=replace_with_your_own_key
+LLM_MODEL=gemini-2.5-flash
+SEMANTIC_FALLBACK_ENABLED=false
+```
+
+Optional Groq recovery requires an authorized secondary provider. Set `SEMANTIC_FALLBACK_ENABLED=true`, `GROQ_API_KEY` and `GROQ_MODEL=openai/gpt-oss-120b` in the same file. Restart the backend after configuration changes. Keep credentials server-side. Groq can recover a failed semantic step after extraction and tool execution. It cannot replace Gemini for initial extraction.
+
+Start FastAPI from `backend/` using the command for your platform.
 
 ```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+```bash
+.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+### 2. Start the frontend
+
+In a second terminal at the repository root, run the following. On Windows use `npm.cmd` if PowerShell blocks `npm.ps1`.
+
+```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-On Windows PowerShell where script execution policies block `npm.ps1`, use `npm.cmd` instead of `npm`.
+Open [ClauseLens](http://127.0.0.1:5173), [API documentation](http://127.0.0.1:8000/docs) or [health status](http://127.0.0.1:8000/api/health). A configured key is distinct from a successful provider call.
 
-- Frontend Dev Server: http://localhost:5173 (proxies `/api` requests to `http://localhost:8000`)
+For a single service, run `npm run build` in `frontend/` before starting FastAPI. FastAPI serves the compiled application at [port 8000](http://127.0.0.1:8000/).
 
-### 4. Running Tests & Production Build
+## Run the tests
 
-Backend tests:
-```powershell
-cd backend
-.\.venv\Scripts\python.exe -m pytest -v
-```
+After installing dependencies, these checks run without live provider keys. From `backend/`, run `.\.venv\Scripts\python.exe -m pytest -q` on Windows or `.venv/bin/python -m pytest -q` on macOS/Linux.
 
-Frontend typecheck and production build:
-```powershell
-cd frontend
+From `frontend/` run both standalone suites and the build checks.
+
+```bash
+node src/components/intelligence/intelligenceMetrics.test.mjs
+node src/components/intelligence/readinessAndConsistency.test.mjs
 npm run typecheck
 npm run build
 ```
 
-When `frontend/dist` is built, FastAPI automatically serves the compiled SPA on `/` and non-`/api` routes for single-service deployment.
+The [development test record](docs/TEST_CASES.md) reports **92 passing backend tests** and documents browser checks. A live Gemini sample run covered seven rules. A separate fallback test simulated a Gemini 503 locally and used real Groq inference against existing extraction results. These are individual observations, not an accuracy benchmark.
+
+## Inspect the implementation
+
+| Question | Starting point |
+| --- | --- |
+| How does Gemini request and use tools? | [Orchestrator](backend/app/agents/orchestrator.py) and [model service](backend/app/services/llm_service.py) |
+| What stops a duration being mistaken for a notice period? | [Rule evaluator](backend/app/tools/rule_evaluator.py) and [mapping tests](backend/tests/test_obligation_mapping.py) |
+| What happens when a model skips a policy? | [Reconciliation](backend/app/services/reconciliation_service.py) and [coverage tests](backend/tests/test_coverage_reliability.py) |
+| How are edits validated and applied? | [Redline validator](backend/app/tools/redline_validator.py), [decision service](backend/app/services/redline_service.py) and [regression tests](backend/tests/test_context_redline_validation.py) |
+| When does the system defer to a person? | [Uncertainty engine](backend/app/tools/uncertainty_engine.py) and [triage tests](backend/tests/test_escalation_triage.py) |
+| How are provider failures handled? | [Review service](backend/app/services/review_service.py), [resilience tests](backend/tests/test_resilience.py) and [Groq tests](backend/tests/test_groq_fallback.py) |
+
+## Prototype boundaries
+
+- Use synthetic or authorized contracts only. Live inference sends contract content to Gemini and may send relevant context to Groq when enabled.
+- SQLite retains reviews locally in `backend/.data/clauselens.db` by default. The default retention setting is seven days. Use persistent storage if sessions must survive host replacement.
+- Reviewer identity is unauthenticated. An override records a decision, not proof of organizational authorization. Use an access-controlled demo environment.
+- Image-only PDFs need OCR. DOCX exports reconstruct accepted edits and include a separate review appendix. They do not preserve native Word Track Changes.
+- This evaluation prototype assists human review. It does not provide legal advice.
