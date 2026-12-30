@@ -1,0 +1,175 @@
+{
+  "name": "Zycus Standard Procurement Playbook",
+  "version": "1.1.0",
+  "description": "Default internal procurement contract review playbook for ClauseLens AI. Escalation policies reflect explicit wording of each rule.",
+  "rules": [
+    {
+      "id": "R001",
+      "category": "Limitation of Liability",
+      "original_rule_text": "Liability cap must not exceed 12 months of fees paid under the agreement.",
+      "rationale": "Uncapped or excessive liability exposure is a standard deal-breaker for procurement contracts.",
+      "evaluation_type": "hybrid",
+      "constraints": [
+        {
+          "metric": "liability_cap_fees_period",
+          "operator": "lte",
+          "value": 12,
+          "unit": "months",
+          "description": "Maximum liability cap measured in months of fees paid under the agreement."
+        }
+      ],
+      "escalation_policy": {
+        "escalate_on_deviation": false,
+        "escalate_on_uncertainty": false,
+        "reason": "Deviations are flagged for review; policy text does not mandate escalation."
+      },
+      "enabled": true,
+      "version": "1.1.0"
+    },
+    {
+      "id": "R002",
+      "category": "Termination for Convenience",
+      "original_rule_text": "Termination for convenience requires at least 30 days' written notice.",
+      "rationale": "Shorter notice periods don't give enough time to transition critical procurement workflows.",
+      "evaluation_type": "deterministic",
+      "constraints": [
+        {
+          "metric": "termination_for_convenience_notice_days",
+          "operator": "gte",
+          "value": 30,
+          "unit": "days",
+          "description": "Minimum written notice period required for termination for convenience."
+        }
+      ],
+      "escalation_policy": {
+        "escalate_on_deviation": false,
+        "escalate_on_uncertainty": false,
+        "reason": "Straightforward notice-period gaps can receive verified edits without mandatory escalation."
+      },
+      "enabled": true,
+      "version": "1.1.0"
+    },
+    {
+      "id": "R003",
+      "category": "Auto-Renewal",
+      "original_rule_text": "Auto-renewal terms must include a notice period of at least 30 days before renewal, and must be cancellable without penalty.",
+      "rationale": "Silent auto-renewals with penalties trap the company into unwanted terms.",
+      "evaluation_type": "hybrid",
+      "constraints": [
+        {
+          "metric": "auto_renewal_notice_days",
+          "operator": "gte",
+          "value": 30,
+          "unit": "days",
+          "description": "Minimum notice period before automatic renewal takes effect."
+        },
+        {
+          "metric": "cancellable_without_penalty",
+          "operator": "required",
+          "value": true,
+          "unit": null,
+          "description": "Auto-renewal must be cancellable without penalty."
+        }
+      ],
+      "escalation_policy": {
+        "escalate_on_deviation": false,
+        "escalate_on_uncertainty": false,
+        "reason": "Notice-period edits may be auto-suggested; missing penalty-free terms route to human review."
+      },
+      "enabled": true,
+      "version": "1.1.0"
+    },
+    {
+      "id": "R004",
+      "category": "Data Ownership",
+      "original_rule_text": "All data processed under the agreement remains the property of Zycus (or its customer, where applicable).",
+      "rationale": "Ambiguous data ownership clauses create downstream compliance and IP risk.",
+      "evaluation_type": "semantic",
+      "constraints": [
+        {
+          "metric": "data_ownership_property",
+          "operator": "semantic",
+          "value": "All data processed under the agreement remains the property of Zycus (or its customer, where applicable).",
+          "unit": null,
+          "description": "Verify data ownership remains with Zycus or its applicable customer."
+        }
+      ],
+      "escalation_policy": {
+        "escalate_on_deviation": false,
+        "escalate_on_uncertainty": false,
+        "reason": "Ownership language changes involve semantic judgment and route to human review."
+      },
+      "enabled": true,
+      "version": "1.1.0"
+    },
+    {
+      "id": "R005",
+      "category": "Indemnification",
+      "original_rule_text": "Indemnification must be mutual, not one-sided.",
+      "rationale": "One-sided indemnification unfairly shifts risk onto Zycus.",
+      "evaluation_type": "semantic",
+      "constraints": [
+        {
+          "metric": "indemnification_mutuality",
+          "operator": "semantic",
+          "value": "Indemnification must be mutual, not one-sided.",
+          "unit": null,
+          "description": "Verify indemnification obligations are mutual rather than one-sided."
+        }
+      ],
+      "escalation_policy": {
+        "escalate_on_deviation": false,
+        "escalate_on_uncertainty": false,
+        "reason": "One-sided indemnification redlines involve semantic judgment and route to human review."
+      },
+      "enabled": true,
+      "version": "1.1.0"
+    },
+    {
+      "id": "R006",
+      "category": "Payment Terms",
+      "original_rule_text": "Payment terms should be Net 30 or longer; anything shorter needs escalation.",
+      "rationale": "Shorter payment cycles create working-capital strain and are non-standard.",
+      "evaluation_type": "deterministic",
+      "constraints": [
+        {
+          "metric": "payment_terms_net_days",
+          "operator": "gte",
+          "value": 30,
+          "unit": "days",
+          "description": "Minimum payment term length (Net days)."
+        }
+      ],
+      "escalation_policy": {
+        "escalate_on_deviation": true,
+        "escalate_on_uncertainty": true,
+        "reason": "Payment terms shorter than Net 30 explicitly require escalation under company policy."
+      },
+      "enabled": true,
+      "version": "1.1.0"
+    },
+    {
+      "id": "R007",
+      "category": "Governing Law and Jurisdiction",
+      "original_rule_text": "Governing law/jurisdiction should be a mutually neutral or Zycus-favorable jurisdiction, not automatically the counterparty's home jurisdiction.",
+      "rationale": "Unfavorable jurisdiction increases legal cost and risk if disputes arise.",
+      "evaluation_type": "semantic",
+      "constraints": [
+        {
+          "metric": "governing_law_jurisdiction",
+          "operator": "semantic",
+          "value": "Governing law/jurisdiction should be a mutually neutral or Zycus-favorable jurisdiction, not automatically the counterparty's home jurisdiction.",
+          "unit": null,
+          "description": "Verify governing law/jurisdiction is mutually neutral or Zycus-favorable and not automatically the counterparty's home jurisdiction."
+        }
+      ],
+      "escalation_policy": {
+        "escalate_on_deviation": false,
+        "escalate_on_uncertainty": false,
+        "reason": "Playbook does not specify approved jurisdictions; requires business clarification."
+      },
+      "enabled": true,
+      "version": "1.1.0"
+    }
+  ]
+}

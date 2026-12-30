@@ -1,0 +1,115 @@
+# Debug Log
+
+Genuine issues encountered and resolved across Phases 1–3 of ClauseLens AI.
+
+## Phase 1
+
+### 1. Windows PowerShell `python` and `py` Resolved to Inaccessible Store Stubs
+- **Problem:** `python --version` and `py --version` failed with `ApplicationFailedException`.
+- **Root cause:** WindowsApps alias stubs preceded `C:\Users\zycus\AppData\Local\Python\bin\python.exe` in `PATH`.
+- **Fix:** Invoked `C:\Users\zycus\AppData\Local\Python\bin\python.exe` directly to create `backend\.venv`.
+
+### 2. PowerShell Execution Policy Blocked `npm.ps1`
+- **Problem:** `npm` failed with `PSSecurityException` (`UnauthorizedAccess`).
+- **Root cause:** Execution policy disallows `.ps1` wrapper scripts.
+- **Fix:** Used `npm.cmd` for all npm commands.
+
+### 3. Sandboxed Package Installation Blocked Registry DNS Resolution
+- **Problem:** Sandboxed `pip install` failed resolving `pypi.org` and sandboxed `npm install` stalled.
+- **Root cause:** Standard sandbox disables outbound network access.
+- **Fix:** Ran only package installations and live server/API probes outside the sandbox.
+
+### 4. Non-existent `@types/react-dom` Version Range in `frontend/package.json`
+- **Problem:** `npm.cmd --prefix frontend install` failed with `ETARGET` for `@types/react-dom@^18.3.15`.
+- **Fix:** Updated `@types/react` and `@types/react-dom` to `^18.3.0`.
+
+## Phase 2
+
+### 5. `GET /api/health` Reported `ai_provider_configured: false` After `.env` Was Added
+- **Root cause:** Phase 1 uvicorn daemon cached pre-`.env` settings via `@lru_cache`.
+- **Fix:** Added `GEMINI_API_KEY` fallback resolution and `ai_provider_verified` tracking, then restarted uvicorn.
+
+### 6. PyMuPDF `_extra` DLL Failed to Load on Windows Without VC++ Redistributable
+- **Root cause:** `C:\Windows\System32` lacked `vcruntime140.dll` / `msvcp140.dll` required by PyMuPDF's native `.pyd` binaries.
+- **Fix:** Installed pure-Python `pypdf==6.21.4` and lazily imported `fitz` with automatic `pypdf` fallback in `document_parser.py`.
+
+### 7. Gemini Passed Clause ID (`C001`) as `constraint_id` in First Live Tool Call
+- **Root cause:** `constraint_id` lacked format guidance in the tool schema, and `orchestrator.py` only filtered `NO_RULE` (not `NO_CONSTRAINT`) from `evaluated_constraints_map`.
+- **Fix:** Clarified parameter schema descriptions in `orchestrator.py`, filtered `NO_CONSTRAINT`, and returned `available_constraint_ids` from `rule_evaluator.py`. Verified by regression test `test_phase2_regression_invalid_constraint_id_not_counted_as_evaluated`.
+
+## Phase 3
+
+### 8. `PydanticSerializationError: Unable to serialize unknown type: <class 'type'>` on `GET /api/reviews/{id}`
+- **Problem:** First Phase 3 live poll crashed with HTTP `500` when FastAPI serialized `ReviewResult`.
+- **Expected behaviour:** Empty/processing `ReviewResult` serializes cleanly to JSON.
+- **Observed behaviour:** `counts_by_confidence` in `ReviewSummary` held `<class 'dict'>` instead of `{}`.
+- **Investigation:** Inspected `ReviewResult.model_fields` via `TypeAdapter.dump_json()` and printed `ReviewSummary().__dict__`.
+- **Root cause:** Typo in `backend/app/models/review.py`: `Field(default=dict)` instead of `Field(default_factory=dict)` for `counts_by_confidence`.
+- **Fix:** Changed `default=dict` to `default_factory=dict`.
+- **Regression test:** Added `test_empty_review_result_serializes_to_json` in `backend/tests/test_phase3.py` (39/39 passed).
+
+### 9. Transient Gemini HTTP 503 on `semantic_review` (`rev-4d685e5e1bce`) & Draft Flag Gap
+- **Problem:** Live Phase 3 run `rev-4d685e5e1bce` completed extraction (`16/16` quotes verified) and tool calling (`PASS: 1, FAIL: 3`), then hit a transient Gemini `HTTP 503` on `semantic_review`. It correctly returned `status=FAILED` with zero fabricated findings, but `preview.is_draft` and DOCX draft banner returned `false`.
+- **Root cause:** `_is_draft` / `build_review_preview` checked `unresolved_deviations` and `incomplete_checks` but did not check `review.status != COMPLETED` or `unresolved_rules > 0`.
+- **Fix:** Updated draft checks in both `redline_service.py` and `export_service.py` to treat any non-`COMPLETED` review or `unresolved_rules > 0` as a draft.
+- **Regression test:** Re-ran live Phase 3 review (`rev-9c61603d4346`) — completed cleanly (`preview_is_draft=true`, `docx_has_draft=true`).
+
+### 10. `numeric_outcome` Left `None` When `numeric_evaluation` Attached After Reconciliation
+- **Problem:** On `rev-9c61603d4346`, `F001`/`F002`/`F003`/`F007` had populated `numeric_evaluation` (`PASS`/`FAIL`), while `numeric_outcome` remained `None`.
+- **Root cause:** `reconcile_policy_outcomes` ran in Step 5 before `review_service.py` matched and attached `numeric_evaluation` in Step 6.
+- **Fix:** Populated `finding.numeric_outcome` in Step 6 whenever `num_eval` is attached and `numeric_outcome` is unset.
+
+## Phase 4
+
+### 11. Explicit Gemini `PASS` Skipped Party-Scope Ambiguity Validation
+- **Problem:** In `reconciliation_service.py`, `_infer_party_scope_note` ran only when Gemini omitted a finding, so an explicit `COMPLIANT`/`PASS` on a liability cap without policy-specified party scope bypassed ambiguity checking.
+- **Fix:** Applied `_infer_party_scope_note` to explicit `COMPLIANT` findings in `reconciliation_service.py`, updated `review_service.py` to propagate `party_scope_validation` into `unresolved_parties`, and separated `explicit_playbook_escalation` vs. `safety_escalation` vs. `optional_human_review` inside `uncertainty_engine.py`.
+- **Regression test:** Added `test_explicit_gemini_pass_with_single_party_scope_surfaces_ambiguity` and `test_escalation_sources_distinguished_explicit_vs_safety` (41/41 passing) and verified live in `rev-d4af84cab91e` (`F008` `R001`: `num=PASS`, `sem=AMBIGUOUS`, `status=HUMAN_REVIEW`, `pb=True, saf=True`).
+
+### 12. Unused Phase 1 Placeholder Pages Failed TypeScript Check After Design Token Update
+- **Problem:** `tsc --noEmit` reported badge variant errors inside unused `LandingPage.tsx`.
+- **Fix:** Removed obsolete `LandingPage.tsx` and `PlaceholderPage.tsx`; re-ran `typecheck` and `vite build` cleanly (`exit 0`, 1682 modules).
+
+### 13. Browser Subagent Could Not Attach to Chrome Remote Debugging
+- **Observed behaviour:** `mcp_chrome_devtools_list_pages` returned `ENOENT` for `C:\Users\zycus\AppData\Local\Google\Chrome\User Data\DevToolsActivePort`.
+- **Resolution:** Installed Playwright + Chromium locally in `backend\.venv` and completed full headless browser verification with screenshots under `docs/screenshots/`.
+
+## Post-Phase 4 Urgent Browser Fix
+
+### 14. Review Workspace Stuck on "Loading review session..." & Network Churn
+- **Problem:** Opening `/review/:reviewId` showed `"Loading review session..."` repeatedly with network churn and `"Offline"` header indicator even though direct `http://127.0.0.1:8000` and proxied `http://127.0.0.1:5173/api/health` both returned `200 OK`.
+- **Investigation:** Inspected `App.tsx`, `useBackendStatus.ts`, `ReviewWorkspacePage.tsx`, and `vite.config.ts`.
+- **Root cause:**
+  1. `App.tsx` passed an inline arrow `onRefreshHealth={() => void refresh()}` to `ReviewWorkspacePage`. Calling it inside `refreshAllData` updated `useBackendStatus` state, re-rendered `App`, created a new function identity, invalidated `useCallback`, re-triggered `useEffect`, and called `setLoading(true)` in an infinite loop.
+  2. `useBackendStatus.ts` ran `Promise.all([fetchHealth(), fetchDefaultPlaybook()])`, marking a healthy backend `"Offline"` if `/playbook/default` failed.
+  3. `ReviewWorkspacePage.tsx` coupled essential `fetchReview` with non-essential `/trace` and `/preview` calls.
+  4. `vite.config.ts` proxied to `http://localhost:8000` rather than explicit IPv4 `http://127.0.0.1:8000`.
+- **Fix:**
+  - Exposed stable `refreshHealth` from `useBackendStatus.ts` and separated health from playbook fetches.
+  - Stored `onRefreshHealth` in a ref inside `ReviewWorkspacePage.tsx`, guarded health sync to once per terminal review status, isolated `/trace` and `/preview` as non-blocking, handled `AbortController` cancellations silently, and added distinct offline/expired/timeout/AI-failure states.
+  - Changed Vite proxy target to `http://127.0.0.1:8000`.
+  - Added built-in `sqlite3` persistence (`SQLiteSessionStore` in `backend/.data/clauselens.db`, gitignored) so completed reviews survive backend restarts.
+  - Added root `start.bat` launcher avoiding duplicate servers.
+- **Regression test:** Verified via Playwright Chromium: `POLL_STABILITY: before=1 after_3s=1`, `RELOAD_OK`, `EXPIRED_STATE_OK; HEADER_STILL_ONLINE: True`, zero page errors, zero unexpected API errors.
+
+### 15. Harsh Black Borders in Vite Dev Mode
+- **Problem:** Screenshots showed harsh black borders instead of `#E5E7EB`.
+- **Investigation:** Compared live `http://127.0.0.1:5173/src/styles/globals.css` against compiled `frontend/dist/assets/*.css`.
+- **Root cause:** The Vite dev server started in Phase 1 cached the old Tailwind rule `* { border-color: hsl(var(--border)); }` after Phase 4 removed `--border` from `:root`. Invalid `hsl(var(--border))` caused browsers to fall back to `currentColor` (`#111827`/black).
+- **Fix:** Replaced `@apply border-border;` with explicit `border-color: #e5e7eb;` in `frontend/src/styles/globals.css` and restarted the Vite dev server cleanly.
+- **Regression test:** Playwright computed styles confirmed `bodyBg: rgb(247, 248, 250)`, `headerBg: rgb(255, 255, 255)`, `headerBorderBottomColor: rgb(229, 231, 235)`, and `Inter` font family.
+
+## Reliability Correction — Policy Coverage & Targeted Recovery
+
+### 16. `R001` Omitted on `rev-339952ac529e` (6/7 Coverage)
+- **Problem:** Successive live runs fluctuated between `7/7` and `6/7` coverage; on `rev-339952ac529e`, `R001` (Limitation of Liability) disappeared from findings.
+- **Investigation:** Inspected `triage_live_review.json` trace events #5, #8, #9, and #11.
+- **Root cause:** `clause_extractor` accurately extracted `C003/O007` (`3 months`, `liability_cap_fees_period`) and `evaluate_numeric_constraints` returned `PASS` (`3 <= 12`). However, Gemini placed `'R001'` inside `not_applicable_rule_ids` during `semantic_review` (event #8), and `reconciliation_service.py` / `policy_coverage.py` blindly trusted that claim without checking existing evaluations or extracted obligations.
+- **Fix:**
+  1. Added `sanitize_not_applicable_rules` to reject any `NOT_APPLICABLE` claim when matching evaluations, extracted obligations, or contract sections exist.
+  2. Added generic `find_candidate_evidence_for_rule` matching obligations/clauses and companion exclusion obligations (no hardcoded IDs, names, or values).
+  3. Added Step D deterministic recovery inside `reconcile_policy_outcomes`, Step E single bounded `recover_omitted_policies` Gemini call in `review_service.py`, and Step F transparent `FindingStatus.INCOMPLETE` records (never fabricated compliance!).
+  4. Added defensive list copying (`raw_findings = list(raw_findings)`) before extending with recovered findings (caught by our own regression test).
+  5. Updated `policy_coverage.py`, `FindingsNavigator.tsx`, and `ReviewWorkspacePage.tsx` with explicit dispositions (`Evaluated`, `Not applicable`, `Missing info`, `Incomplete`, `Needs review`) and warning banner for any incomplete rule.
+  6. Added explicit instruction in `SEMANTIC_REVIEW_SYSTEM_PROMPT` clarifying that a passing numeric clause is `COMPLIANT`, never `not_applicable`.
+- **Regression tests:** Added 9 tests in `backend/tests/test_coverage_reliability.py` (`59 passed, 0 failed`). Verified live in `rev-e797349a375e`: `not_applicable_rule_ids: []`, final coverage `7/7`, `0` incomplete.
