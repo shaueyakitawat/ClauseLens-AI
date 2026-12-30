@@ -413,7 +413,7 @@ export function buildRiskGraph(review: ReviewResult, filter: RiskMapFilter): Ris
       id: f.id,
       findingId: f.id,
       title: f.title,
-      shortTitle: truncateText(f.title, 34),
+      shortTitle: truncateText(f.title, 44),
       sectionId,
       sectionLabel: sectionMap.get(sectionId)!.label,
       ruleId: f.rule_id || null,

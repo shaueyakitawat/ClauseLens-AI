@@ -16,7 +16,7 @@ export function CrossClauseConsistency({
   onSelectFinding,
 }: CrossClauseConsistencyProps) {
   return (
-    <section className="rounded-lg border border-border bg-surface p-4 shadow-sm">
+    <section className="rounded-xl border border-border bg-surface p-4 shadow-card">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex items-start gap-2">
           <Scale className="mt-0.5 h-4 w-4 text-text-secondary shrink-0" />

@@ -388,7 +388,7 @@ export function ReviewWorkspacePage({
   return (
     <div className="flex h-[calc(100vh-52px)] flex-col overflow-hidden">
       {/* Compact Review Header + Summary Strip */}
-      <div className="shrink-0 border-b border-border bg-surface px-4 py-2.5">
+      <div className="glass-surface shrink-0 border-b px-4 py-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <h1 className="text-[14.5px] font-semibold text-foreground truncate max-w-[320px] sm:max-w-[460px]">
@@ -442,7 +442,7 @@ export function ReviewWorkspacePage({
               </span>
             </div>
 
-            <div className="inline-flex rounded-[6px] border border-border bg-background p-0.5">
+            <div className="inline-flex rounded-lg border border-border bg-slate-100/80 p-0.5">
               {([
                 { id: 'review', label: 'Review' },
                 { id: 'intelligence', label: 'Intelligence', icon: true },

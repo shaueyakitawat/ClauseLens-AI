@@ -62,7 +62,7 @@ export function ReviewImpact({ impact }: ReviewImpactProps) {
   ];
 
   return (
-    <section className="rounded-lg border border-border bg-surface p-4 shadow-sm">
+    <section className="rounded-xl border border-border bg-surface p-4 shadow-card">
       <div className="flex items-start justify-between gap-2">
         <div>
           <h2 className="text-[13.5px] font-semibold text-foreground">

@@ -36,7 +36,7 @@ export function Drawer({
   return (
     <div className="fixed inset-0 z-50 flex">
       <div
-        className="fixed inset-0 bg-slate-900/25 transition-opacity"
+        className="fixed inset-0 bg-slate-900/20 backdrop-blur-[3px] transition-opacity duration-200"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -50,7 +50,7 @@ export function Drawer({
           widthClass,
         )}
       >
-        <div className="flex items-start justify-between gap-3 border-b px-5 py-3.5 shrink-0">
+        <div className="glass-surface flex items-start justify-between gap-3 border-b px-5 py-3.5 shrink-0">
           <div className="min-w-0">
             <h2 className="text-[15px] font-semibold text-foreground truncate">{title}</h2>
             {subtitle && (

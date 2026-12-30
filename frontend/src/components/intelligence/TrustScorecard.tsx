@@ -22,7 +22,7 @@ function MetricTile({
   barColor: string;
 }) {
   return (
-    <div className="rounded-lg border border-border bg-surface px-3.5 py-3 shadow-sm">
+    <div className="rounded-xl border border-border bg-surface px-4 py-3.5 shadow-card transition-shadow duration-150 hover:shadow-paper">
       <div className="flex items-center justify-between gap-1.5">
         <span className="text-[11.5px] font-medium text-text-secondary">{label}</span>
         <span
@@ -131,7 +131,7 @@ export function TrustScorecard({ metrics }: TrustScorecardProps) {
         tooltip="Generated replacement suggestions independently validated as VERIFIED ÷ all generated replacement suggestions."
         barColor="bg-primary"
       />
-      <div className="rounded-lg border border-border bg-surface px-3.5 py-3 shadow-sm">
+      <div className="rounded-xl border border-border bg-surface px-4 py-3.5 shadow-card transition-shadow duration-150 hover:shadow-paper">
         <div className="flex items-center justify-between gap-1.5">
           <span className="text-[11.5px] font-medium text-text-secondary">
             Human Intervention

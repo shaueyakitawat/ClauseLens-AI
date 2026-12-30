@@ -98,9 +98,9 @@ const SVG_W = 980;
 const SEC_X = 20;
 const SEC_W = 216;
 const FIND_X = 330;
-const FIND_W = 336;
-const DEC_X = 760;
-const DEC_W = 200;
+const FIND_W = 356;
+const DEC_X = 772;
+const DEC_W = 190;
 
 const SEC_H = 48;
 const FIND_H = 46;
@@ -211,7 +211,7 @@ export function ContractRiskMap({
   };
 
   return (
-    <section className="rounded-lg border border-border bg-surface shadow-sm overflow-hidden">
+    <section className="rounded-xl border border-border bg-surface shadow-card overflow-hidden">
       {/* Header + Filter Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border px-4 py-3">
         <div>
@@ -305,8 +305,8 @@ export function ContractRiskMap({
                     d={`M ${x1} ${s.cy} C ${mx} ${s.cy}, ${mx} ${fp.cy}, ${x2} ${fp.cy}`}
                     fill="none"
                     stroke={active ? st.stroke : '#CBD5E1'}
-                    strokeWidth={highlighted && active ? 2.2 : 1.3}
-                    strokeOpacity={highlighted ? (active ? 0.85 : 0.16) : 0.48}
+                    strokeWidth={highlighted && active ? 2.4 : 1.5}
+                    strokeOpacity={highlighted ? (active ? 0.92 : 0.14) : 0.56}
                     className="transition-all duration-150"
                   />
                 );
@@ -330,8 +330,8 @@ export function ContractRiskMap({
                     d={`M ${x1} ${fp.cy} C ${mx} ${fp.cy}, ${mx} ${dp.cy}, ${x2} ${dp.cy}`}
                     fill="none"
                     stroke={active ? st.stroke : '#CBD5E1'}
-                    strokeWidth={highlighted && active ? 2.2 : 1.3}
-                    strokeOpacity={highlighted ? (active ? 0.85 : 0.16) : 0.52}
+                    strokeWidth={highlighted && active ? 2.4 : 1.5}
+                    strokeOpacity={highlighted ? (active ? 0.92 : 0.14) : 0.58}
                     className="transition-all duration-150"
                   />
                 );

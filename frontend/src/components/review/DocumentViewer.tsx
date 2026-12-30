@@ -44,8 +44,8 @@ function highlightClasses(finding: Finding, isSelected: boolean): string {
   }
   if (finding.finding_status === 'DEVIATION' && (finding.severity === 'CRITICAL' || finding.severity === 'HIGH')) {
     return cn(
-      'bg-red-50/90 border-b-2 border-red-300 text-foreground',
-      isSelected && 'ring-2 ring-red-500/35 bg-red-100/80',
+      'bg-rose-50/90 border-b-2 border-rose-300 text-foreground rounded-[2px]',
+      isSelected && 'ring-2 ring-rose-500/35 bg-rose-100/80',
     );
   }
   if (finding.finding_status === 'COMPLIANT') {
@@ -242,7 +242,7 @@ export function DocumentViewer({
 
       {/* Scrollable Document Surface */}
       <div ref={scrollRef} className="flex-1 overflow-y-auto pane-scroll px-5 py-6 lg:px-8">
-        <article className="mx-auto max-w-[780px] rounded-lg border border-border bg-surface px-8 py-9 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+        <article className="mx-auto max-w-[780px] rounded-xl border border-border bg-surface px-8 py-9 shadow-paper">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
             <div>
               <p className="text-[11px] font-medium uppercase tracking-wide text-text-muted">

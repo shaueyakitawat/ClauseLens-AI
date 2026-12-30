@@ -56,14 +56,14 @@ export function ProcessingView({ review, trace, onRetry }: ProcessingViewProps) 
 
   return (
     <div className="mx-auto w-full max-w-3xl px-6 py-10 space-y-6">
-      <div className="rounded-lg border border-border bg-surface p-6 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-4">
+      <div className="rounded-xl border border-border bg-surface p-6 shadow-card space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               {isFailed ? (
                 <AlertCircle className="h-4.5 w-4.5 text-critical" />
               ) : (
-                <Loader2 className="h-4.5 w-4.5 animate-spin text-primary" />
+                <Loader2 className="h-4.5 w-4.5 animate-spin text-primary animate-scan-pulse" />
               )}
               <h1 className="text-[17px] font-semibold text-foreground">
                 {isFailed ? 'Contract analysis could not be completed.' : 'Analyzing contract'}

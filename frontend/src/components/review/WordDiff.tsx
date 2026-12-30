@@ -19,7 +19,7 @@ export function WordDiff({ original, proposed, className }: WordDiffProps) {
           return (
             <ins
               key={idx}
-              className="rounded-[3px] bg-emerald-50 px-0.5 text-[#047857] no-underline border-b border-emerald-300"
+              className="rounded-[3px] bg-emerald-50 px-0.5 text-[#047857] no-underline border-b border-emerald-300 font-medium"
             >
               {part.value}
             </ins>
@@ -29,7 +29,7 @@ export function WordDiff({ original, proposed, className }: WordDiffProps) {
           return (
             <del
               key={idx}
-              className="rounded-[3px] bg-red-50 px-0.5 text-[#B91C1C] line-through decoration-red-400"
+              className="rounded-[3px] bg-rose-50 px-0.5 text-[#BE123C] line-through decoration-rose-400"
             >
               {part.value}
             </del>

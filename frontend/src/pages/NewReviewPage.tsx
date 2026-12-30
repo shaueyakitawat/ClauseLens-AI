@@ -4,8 +4,9 @@ import {
   AlertCircle,
   BookOpen,
   FileText,
+  FileUp,
   Loader2,
-  Play,
+  ScanText,
   ShieldAlert,
   Trash2,
   UploadCloud,
@@ -132,14 +133,14 @@ export function NewReviewPage({
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-1.5 sm:flex-row sm:items-end sm:justify-between">
+    <div className="space-y-4">
+      <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-[22px] font-semibold tracking-tight text-foreground">
+          <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-foreground">
             Review a contract
           </h1>
-          <p className="text-[13.5px] text-text-secondary">
-            Compare a vendor agreement against your procurement playbook and identify changes requiring attention.
+          <p className="text-[13px] text-text-muted">
+            Identify policy deviations, verify evidence and prepare review-ready amendments.
           </p>
         </div>
         <Button
@@ -152,23 +153,23 @@ export function NewReviewPage({
           {sampleLoading ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
           ) : (
-            <FileText className="h-3.5 w-3.5" />
+            <FileText className="h-3.5 w-3.5 text-primary" />
           )}
           Load sample agreement
         </Button>
       </div>
 
       {!backendConnected && (
-        <div className="flex items-start gap-2.5 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-[#B91C1C]">
+        <div className="flex items-start gap-2.5 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-[12.5px] text-[#BE123C]">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>Backend API is unreachable. Start the FastAPI server on port 8000 and refresh this page.</span>
         </div>
       )}
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_356px] items-start">
         {/* LEFT: Contract Input */}
-        <section className="rounded-lg border border-border bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.03)] overflow-hidden">
-          <div className="flex items-center justify-between border-b border-border px-4">
+        <section className="rounded-xl border border-border bg-surface shadow-card overflow-hidden">
+          <div className="flex items-center justify-between border-b border-border bg-slate-50/50 px-4">
             <div className="flex items-center gap-1" role="tablist" aria-label="Contract input method">
               <button
                 type="button"
@@ -176,10 +177,10 @@ export function NewReviewPage({
                 aria-selected={tab === 'upload'}
                 onClick={() => setTab('upload')}
                 className={cn(
-                  'border-b-2 px-3 py-2.5 text-[13px] font-medium transition-colors',
+                  'border-b-2 px-3 py-2.5 text-[12.5px] font-medium transition-colors duration-150',
                   tab === 'upload'
                     ? 'border-primary text-indigo-700'
-                    : 'border-transparent text-text-secondary hover:text-foreground',
+                    : 'border-transparent text-text-muted hover:text-foreground',
                 )}
               >
                 Upload document
@@ -190,10 +191,10 @@ export function NewReviewPage({
                 aria-selected={tab === 'paste'}
                 onClick={() => setTab('paste')}
                 className={cn(
-                  'border-b-2 px-3 py-2.5 text-[13px] font-medium transition-colors',
+                  'border-b-2 px-3 py-2.5 text-[12.5px] font-medium transition-colors duration-150',
                   tab === 'paste'
                     ? 'border-primary text-indigo-700'
-                    : 'border-transparent text-text-secondary hover:text-foreground',
+                    : 'border-transparent text-text-muted hover:text-foreground',
                 )}
               >
                 Paste text
@@ -207,9 +208,9 @@ export function NewReviewPage({
             )}
           </div>
 
-          <div className="p-5 space-y-4">
+          <div className="p-4 sm:p-5 space-y-3.5">
             {error && (
-              <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3.5 py-2.5 text-[12.5px] text-[#B91C1C]">
+              <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-[12.5px] text-[#BE123C]">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>{error}</span>
               </div>
@@ -224,10 +225,10 @@ export function NewReviewPage({
                 onDragLeave={() => setDragActive(false)}
                 onDrop={onDrop}
                 className={cn(
-                  'flex flex-col items-center justify-center rounded-md border border-dashed px-6 py-12 text-center transition-colors',
+                  'flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-12 text-center transition-all duration-150',
                   dragActive
-                    ? 'border-primary bg-primary-subtle/60'
-                    : 'border-border-strong bg-background/60 hover:bg-background',
+                    ? 'border-primary bg-indigo-50/80 shadow-[inset_0_0_0_1px_rgba(79,70,229,0.2)]'
+                    : 'border-indigo-200/90 bg-indigo-50/35 hover:border-indigo-300 hover:bg-indigo-50/55',
                 )}
               >
                 <input
@@ -252,22 +253,35 @@ export function NewReviewPage({
                   </div>
                 ) : (
                   <>
-                    <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-md border border-border bg-surface text-text-secondary">
-                      <UploadCloud className="h-5 w-5" />
+                    <div className="relative mb-3.5 flex h-12 w-12 items-center justify-center rounded-xl border border-indigo-200/80 bg-surface shadow-sm text-primary">
+                      <FileUp className="h-5 w-5" />
+                      <span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full border border-indigo-200 bg-indigo-50 text-indigo-700 shadow-sm">
+                        <UploadCloud className="h-3 w-3" />
+                      </span>
                     </div>
-                    <p className="text-[13.5px] font-medium text-foreground">
+                    <p className="text-[14px] font-medium text-foreground">
                       Drop your contract here, or{' '}
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className="text-primary hover:underline font-semibold"
+                        className="font-semibold text-primary hover:text-primary-dark hover:underline"
                       >
                         browse files
                       </button>
                     </p>
                     <p className="mt-1 text-[12px] text-text-muted">
-                      Supports PDF, DOCX, and TXT up to 10 MB
+                      Text is extracted securely with exact source offsets preserved.
                     </p>
+                    <div className="mt-3.5 flex flex-wrap items-center justify-center gap-1.5">
+                      {['PDF', 'DOCX', 'TXT', 'Up to 10 MB'].map((fmt) => (
+                        <span
+                          key={fmt}
+                          className="rounded-md border border-indigo-200/70 bg-white/90 px-2 py-0.5 font-mono text-[10.5px] font-medium text-slate-600"
+                        >
+                          {fmt}
+                        </span>
+                      ))}
+                    </div>
                   </>
                 )}
               </div>
@@ -279,8 +293,8 @@ export function NewReviewPage({
                   value={pastedText}
                   onChange={(e) => setPastedText(e.target.value)}
                   placeholder="Paste the full counterparty contract text here..."
-                  rows={14}
-                  className="w-full resize-y rounded-md border border-border bg-surface p-3.5 font-serif text-[13.5px] leading-relaxed text-foreground placeholder:font-sans placeholder:text-text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+                  rows={12}
+                  className="w-full resize-y rounded-lg border border-border bg-surface p-3.5 font-serif text-[13.5px] leading-relaxed text-foreground placeholder:font-sans placeholder:text-text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
                 />
                 <div className="flex items-center justify-between text-[11.5px] text-text-muted">
                   <span>Plain text treated strictly as untrusted document input</span>
@@ -291,15 +305,17 @@ export function NewReviewPage({
 
             {parsedDoc && (
               <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background px-3.5 py-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200/70 bg-indigo-50/40 px-3.5 py-2.5">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <FileText className="h-4 w-4 text-primary shrink-0" />
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-indigo-200 bg-surface text-primary">
+                      <FileText className="h-4 w-4" />
+                    </div>
                     <div className="min-w-0">
-                      <p className="text-[13px] font-medium text-foreground truncate">
+                      <p className="text-[13px] font-semibold text-foreground truncate">
                         {parsedDoc.title}
                       </p>
                       <p className="text-[11.5px] text-text-muted truncate">
-                        {parsedDoc.filename || 'Pasted / Sample Agreement'}
+                        {parsedDoc.filename || 'Sample / Pasted Agreement'}
                         {selectedFile ? ` · ${formatFileSize(selectedFile.size)}` : ''}
                         {' · '}
                         {parsedDoc.character_count.toLocaleString()} chars
@@ -317,7 +333,7 @@ export function NewReviewPage({
                 </div>
 
                 {parsedDoc.extraction_warnings.length > 0 && (
-                  <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-[#92400E]">
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-[#92400E]">
                     {parsedDoc.extraction_warnings.join(' ')}
                   </div>
                 )}
@@ -328,7 +344,7 @@ export function NewReviewPage({
                     .map((sec) => (
                       <span
                         key={sec.clause_id}
-                        className="rounded-[5px] border border-border bg-surface px-2 py-0.5 text-[11px] text-text-secondary"
+                        className="rounded-md border border-border bg-slate-50 px-2 py-0.5 text-[11px] text-text-secondary"
                       >
                         <span className="font-mono text-text-muted mr-1">{sec.section_number}.</span>
                         {sec.heading}
@@ -336,7 +352,7 @@ export function NewReviewPage({
                     ))}
                 </div>
 
-                <div className="max-h-[340px] overflow-y-auto pane-scroll rounded-md border border-border bg-surface p-5 font-serif text-[13.5px] leading-[1.65] text-foreground whitespace-pre-wrap">
+                <div className="max-h-[300px] overflow-y-auto pane-scroll rounded-lg border border-border bg-surface p-5 font-serif text-[13.5px] leading-[1.68] text-foreground whitespace-pre-wrap shadow-[inset_0_1px_2px_rgba(15,23,42,0.03)]">
                   {parsedDoc.extracted_text}
                 </div>
               </div>
@@ -344,46 +360,46 @@ export function NewReviewPage({
           </div>
         </section>
 
-        {/* RIGHT: Review Configuration */}
-        <aside className="flex flex-col gap-4">
-          <div className="rounded-lg border border-border bg-surface p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-4">
+        {/* RIGHT: Review Configuration (compact so Run AI Review fits at 1366x768) */}
+        <aside className="flex flex-col gap-3">
+          <div className="rounded-xl border border-border bg-surface p-4 shadow-card space-y-3">
             <div className="flex items-start justify-between gap-2">
-              <div className="space-y-0.5">
+              <div className="space-y-0.5 min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <BookOpen className="h-4 w-4 text-primary" />
-                  <h2 className="text-[13.5px] font-semibold text-foreground">
+                  <BookOpen className="h-3.5 w-3.5 text-primary shrink-0" />
+                  <h2 className="text-[13px] font-semibold text-foreground">
                     Active Playbook
                   </h2>
                 </div>
-                <p className="text-[12px] text-text-muted">
+                <p className="text-[11.5px] text-text-muted truncate">
                   {playbookLoading
                     ? 'Loading policy rules...'
                     : activePlaybook?.name || 'Unavailable'}
                 </p>
               </div>
-              {isCustomPlaybook && <Badge variant="default">Session edits</Badge>}
+              <div className="flex items-center gap-1.5 shrink-0">
+                {isCustomPlaybook && <Badge variant="default">Edited</Badge>}
+                {activePlaybook && (
+                  <span className="rounded-md border border-border bg-slate-50 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-foreground">
+                    {enabledRules.length}/{activePlaybook.rules.length}
+                  </span>
+                )}
+              </div>
             </div>
 
             {activePlaybook && (
               <>
-                <div className="flex items-center justify-between border-y border-border py-2.5 text-[12.5px]">
-                  <span className="text-text-secondary">Enabled rules</span>
-                  <span className="font-mono font-semibold text-foreground">
-                    {enabledRules.length} / {activePlaybook.rules.length}
-                  </span>
-                </div>
-
-                <ul className="space-y-1.5">
+                <ul className="grid grid-cols-1 gap-1 border-y border-border py-2">
                   {activePlaybook.rules.map((rule) => (
                     <li
                       key={rule.id}
                       className={cn(
-                        'flex items-center justify-between gap-2 rounded-[5px] px-2 py-1 text-[12px]',
-                        rule.enabled ? 'text-foreground' : 'text-text-muted line-through opacity-60',
+                        'flex items-center justify-between gap-2 rounded-[5px] px-1.5 py-0.5 text-[11.5px]',
+                        rule.enabled ? 'text-foreground' : 'text-text-muted line-through opacity-55',
                       )}
                     >
                       <span className="truncate">{rule.category}</span>
-                      <span className="font-mono text-[10.5px] text-text-muted shrink-0">
+                      <span className="font-mono text-[10px] text-text-muted shrink-0">
                         {rule.id}
                       </span>
                     </li>
@@ -392,7 +408,7 @@ export function NewReviewPage({
 
                 <Link
                   to="/playbook"
-                  className="inline-flex text-[12.5px] font-medium text-primary hover:underline"
+                  className="inline-flex text-[12px] font-medium text-primary hover:text-primary-dark hover:underline"
                 >
                   View or edit playbook →
                 </Link>
@@ -400,49 +416,50 @@ export function NewReviewPage({
             )}
           </div>
 
-          <div className="rounded-lg border border-border bg-surface p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-3.5">
-            <h2 className="text-[13.5px] font-semibold text-foreground">
-              Review Settings
+          <div className="rounded-xl border border-border bg-surface p-4 shadow-card space-y-2.5">
+            <h2 className="text-[13px] font-semibold text-foreground">
+              Review Preferences
             </h2>
 
-            <label className="flex items-start gap-2.5 cursor-pointer text-[12.5px]">
+            <label className="flex items-start gap-2 cursor-pointer text-[12px]">
               <input
                 type="checkbox"
                 checked={options.generate_redlines}
                 onChange={(e) =>
                   setOptions((o) => ({ ...o, generate_redlines: e.target.checked }))
                 }
-                className="mt-0.5 h-3.5 w-3.5 rounded border-border-strong text-primary accent-[#4F46E5]"
+                className="mt-0.5 h-3.5 w-3.5 rounded border-border-strong accent-[#4F46E5]"
               />
               <span>
                 <span className="font-medium text-foreground">Generate replacement language</span>
-                <span className="block text-[11.5px] text-text-muted">
-                  Validated against source spans and policy thresholds
+                <span className="block text-[11px] text-text-muted">
+                  Validated against source spans and thresholds
                 </span>
               </span>
             </label>
 
-            <label className="flex items-start gap-2.5 cursor-pointer text-[12.5px]">
+            <label className="flex items-start gap-2 cursor-pointer text-[12px]">
               <input
                 type="checkbox"
                 checked={options.include_outside_playbook}
                 onChange={(e) =>
                   setOptions((o) => ({ ...o, include_outside_playbook: e.target.checked }))
                 }
-                className="mt-0.5 h-3.5 w-3.5 rounded border-border-strong text-primary accent-[#4F46E5]"
+                className="mt-0.5 h-3.5 w-3.5 rounded border-border-strong accent-[#4F46E5]"
               />
               <span>
                 <span className="font-medium text-foreground">Include advisory observations</span>
-                <span className="block text-[11.5px] text-text-muted">
-                  Kept separate from binding playbook violations
+                <span className="block text-[11px] text-text-muted">
+                  Kept separate from binding policy violations
                 </span>
               </span>
             </label>
 
-            <div className="pt-2">
+            <div className="pt-1.5">
               <Button
+                variant="gradient"
                 size="lg"
-                className="w-full"
+                className="w-full h-10 text-[13.5px] font-semibold tracking-[-0.01em]"
                 onClick={() => void handleRunReview()}
                 disabled={!canSubmit}
               >
@@ -453,29 +470,29 @@ export function NewReviewPage({
                   </>
                 ) : (
                   <>
-                    <Play className="h-4 w-4" />
-                    Run AI review
+                    <ScanText className="h-4 w-4" />
+                    Run AI Review
                   </>
                 )}
               </Button>
               {!hasValidInput && (
-                <p className="mt-2 text-center text-[11.5px] text-text-muted">
-                  Upload a file, paste text, or load the sample agreement to start.
+                <p className="mt-1.5 text-center text-[11px] text-text-muted">
+                  Upload, paste, or load the sample agreement to start.
                 </p>
               )}
             </div>
 
-            <div className="flex items-start gap-2 rounded-md border border-border bg-background px-3 py-2 text-[11.5px] text-text-secondary">
+            <div className="flex items-start gap-2 rounded-lg border border-border/80 bg-slate-50/80 px-2.5 py-2 text-[10.5px] leading-snug text-text-muted">
               <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-text-muted" />
               <span>
                 AI suggestions require human review and do not constitute legal advice.
                 {health?.semantic_fallback_configured ? (
-                  <span className="mt-1 block text-[11px] text-text-muted">
-                    If the primary provider is unavailable, minimal contract context may be processed by the configured secondary provider (
-                    <span className="font-mono">
+                  <span className="mt-0.5 block">
+                    Fallback provider:{' '}
+                    <span className="font-mono text-text-secondary">
                       {health.secondary_provider || 'groq'} / {health.secondary_model}
-                    </span>
-                    ).
+                    </span>{' '}
+                    if primary is unavailable.
                   </span>
                 ) : null}
               </span>

@@ -71,12 +71,12 @@ export function ContractIntelligence({
         {/* Top: Contract Readiness Assessment */}
         <ContractReadinessPanel assessment={readiness} onSelectFinding={onSelectFinding} />
 
-        {/* Verification Scorecard */}
+        {/* Verification Scorecard (Bento row) */}
         <TrustScorecard metrics={scorecard} />
 
-        {/* Optional high-value deterministic Review Priorities strip */}
-        {priorities.length > 0 && (
-          <section className="rounded-lg border border-border bg-surface px-4 py-3 shadow-sm">
+        {/* Show Review Priorities only when Readiness has no overlapping blocker list */}
+        {priorities.length > 0 && readiness.totalBlockers === 0 && (
+          <section className="rounded-xl border border-border bg-surface px-4 py-3 shadow-card">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-[12.5px] font-semibold text-foreground">
                 Review priorities
@@ -91,7 +91,7 @@ export function ContractIntelligence({
                   key={p.findingId}
                   type="button"
                   onClick={() => onSelectFinding(p.findingId)}
-                  className="group flex items-start justify-between gap-2 rounded-md border border-border bg-background/60 px-3 py-2 text-left transition-colors hover:border-primary/40 hover:bg-primary-subtle/30"
+                  className="group flex items-start justify-between gap-2 rounded-lg border border-border bg-background/60 px-3 py-2 text-left transition-all duration-150 hover:border-primary/40 hover:bg-primary-subtle/30"
                 >
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex items-center gap-1.5">

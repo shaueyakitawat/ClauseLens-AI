@@ -212,7 +212,7 @@ export function PlaybookPage({ defaultPlaybook, loading }: PlaybookPageProps) {
         </div>
       )}
 
-      <div className="divide-y divide-border rounded-lg border border-border bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+      <div className="divide-y divide-border rounded-xl border border-border bg-surface shadow-card">
         {draft.rules.map((rule) => {
           const origRule = defaultPlaybook?.rules.find((r) => r.id === rule.id);
           return (
