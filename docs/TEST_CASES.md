@@ -6,13 +6,21 @@
 backend\.venv\Scripts\python.exe -m pytest backend\tests -q --rootdir=backend
 ```
 
-**Latest Result:** `82 passed, 0 failed, 2 warnings` (6.51s) — includes:
+**Latest Result:** `92 passed, 0 failed, 2 warnings` — includes:
 - Phase 1–3 tests: `42` passed
 - Escalation triage tests (`test_escalation_triage.py`): `8` passed
 - Coverage reconciliation & recovery reliability tests (`test_coverage_reliability.py`): `9` passed
 - Semantic obligation mapping, tool validation & quote verification tests (`test_obligation_mapping.py`, Cases A–J + word/digit & qualifier checks): `12` passed
 - Offline resilience, trace cleanup, error normalization & graceful degradation tests (`test_resilience.py`): `5` passed
 - Context-aware redline validation tests (`test_context_redline_validation.py`): `6` passed
+- Groq semantic fallback, synthesis tolerance & unit normalization tests (`test_groq_fallback.py`, covering cases 1–14): `10` test functions passed
+
+## Controlled Live Groq Fallback Integration Test (Gemini 503 SIMULATED)
+
+- **Groq connectivity (`GET /models`):** Connected, `openai/gpt-oss-120b` available (`11` models listed).
+- **Result:** `STATUS=COMPLETED` in **`4.13 s`**, `COVERAGE=7/7`, `0` incomplete, `0` errors.
+- **Tokens:** `3,707` input + `2,851` output = **`6,558` total tokens** (`1` Groq API request).
+- **Validation proof:** Independent validators caught Groq's unverified quote & invalid replacement on `R003_C1` (`ev_ver=False`, `rep=INVALID`, safety `MANDATORY_ESCALATION`), verified `R002_C1` (`AUTO_SUGGEST`) and `R006_C1` (`MANDATORY_ESCALATION`, `PLAYBOOK_POLICY`), and normalized `R001_C1` to `3 months <= 12 -> PASS`.
 
 ## Readiness & Cross-Clause Consistency Verification (`rev-2c12d3ae213d`)
 

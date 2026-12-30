@@ -162,3 +162,18 @@ Genuine issues encountered and resolved across Phases 1–3 of ClauseLens AI.
   2. Updated `_classify_from_text` in `backend/app/tools/obligation_types.py` to match both `"termination"` and `"terminate"` for convenience/cause notices.
   3. Built frontend deterministic `readinessAssessment.ts` + `ContractReadinessPanel.tsx` and `crossClauseConsistency.ts` + `CrossClauseConsistencyPanel.tsx` (renamed from `.tsx` collision with `.ts` on Windows) reusing existing `ReviewResult.extraction` with zero new backend endpoints or Gemini calls.
 - **Verification:** `82 passed, 0 failed` (6 new tests in `test_context_redline_validation.py`), both frontend `.test.mjs` suites passed, `typecheck` + `vite build` passed (`1692` modules), and Playwright verified `rev-2c12d3ae213d` with `0` extra API calls and `0` console errors.
+
+## Independent Groq Semantic Fallback & Unit Normalization
+
+### 20. Groq Fallback Integration Bugs Caught Live (`_redact_secrets`, HTTP 413 TPM, `json_validate_failed`)
+- **Problem:** Three real issues surfaced during controlled live integration testing against Groq `openai/gpt-oss-120b`:
+  1. `_classify_http_status` in `groq_service.py` called `_redact_secrets` instead of `_redact_groq_secrets` (`NameError`).
+  2. Sending the pretty-printed semantic prompt (`indent=2`, full Pydantic dumps) hit Groq's on-demand `8,000` TPM cap (`HTTP 413`, requested `8,337` tokens).
+  3. Reasoning model `openai/gpt-oss-120b` returned `HTTP 400 json_validate_failed` with empty `failed_generation` under default reasoning/completion settings.
+- **Also fixed:** `fee_reference_period` category label previously leaked into `unit` on liability cap evaluations (`3 fee_reference_period` instead of `3 months`), and `rule_evaluator.py` passed `obligation.unit` rather than `effective_unit` to `verify_numeric_value_in_quote`.
+- **Fix:**
+  1. Fixed `_redact_groq_secrets` typo and added `reasoning_effort: "low"`, `max_completion_tokens: 4096`, and `json_validate_failed` handling in the single `json_object` compatibility fallback (always enforcing full local Pydantic validation).
+  2. Added `_build_compact_semantic_prompt` in `semantic_reviewer.py` (used exclusively for Groq fallback — minimal contract context, `separators=(",",":")`), cutting token usage to **`3,707` prompt / `6,558` total tokens**.
+  3. Added `normalize_measurement_unit` in `obligation_types.py`, wired into `clause_extractor.py` and `rule_evaluator.py` (using `effective_unit` for quote verification).
+  4. Added optional synthesis-failure tolerance in `orchestrator.py` so completed native Gemini tool calls survive optional post-tool synthesis outages.
+- **Live Verification (`SIMULATED` Gemini 503 → REAL Groq `openai/gpt-oss-120b`):** Completed in **`4.13 s`**, `STATUS=COMPLETED`, `COVERAGE=7/7`, `0` errors, `6,558` total tokens, `8` findings all tagged `GROQ_SEMANTIC_FALLBACK`. Independent safeguards rejected an imprecise Groq quote and invalid replacement on `R003_C1` (`ev_ver=False`, `rep=INVALID`, `MANDATORY_ESCALATION` safety check) while preserving `R006_C1` playbook escalation and `R001_C1` `3 months <= 12 -> PASS`.

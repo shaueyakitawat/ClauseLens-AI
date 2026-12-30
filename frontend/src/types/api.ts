@@ -80,6 +80,10 @@ export interface HealthResponse {
   llm_model?: string | null;
   ai_provider_configured: boolean;
   ai_provider_verified?: boolean;
+  semantic_fallback_enabled?: boolean;
+  semantic_fallback_configured?: boolean;
+  secondary_provider?: string | null;
+  secondary_model?: string | null;
 }
 
 export interface ParsedSection {

@@ -15,6 +15,7 @@ from app.models.contract import ExtractedObligation
 from app.models.playbook import ConstraintOperator, Playbook, PlaybookRule, RuleConstraint
 from app.tools.obligation_types import (
     ObligationType,
+    normalize_measurement_unit,
     normalize_obligation_type,
     verify_numeric_value_in_quote,
 )
@@ -184,6 +185,15 @@ def evaluate_single_constraint(
 ) -> Dict[str, Any]:
     """Compare one extracted obligation against one active playbook constraint."""
     ob_type = resolve_obligation_canonical_type(obligation) if obligation else None
+    effective_unit = obligation.unit if obligation else None
+    if (
+        obligation is not None
+        and obligation.evidence_verified
+        and _is_numeric(obligation.value)
+    ):
+        effective_unit = normalize_measurement_unit(
+            obligation.unit, obligation.source_quote, obligation.value
+        )
     base: Dict[str, Any] = {
         "rule_id": rule.id,
         "constraint_id": constraint_id,
@@ -195,7 +205,7 @@ def evaluate_single_constraint(
         "required_value": constraint.value,
         "required_unit": constraint.unit,
         "actual_value": obligation.value if obligation else None,
-        "actual_unit": obligation.unit if obligation else None,
+        "actual_unit": effective_unit,
         "policy_reference": rule.original_rule_text,
         "source_quote": obligation.source_quote if obligation else None,
         "mapping_corrected": False,
@@ -263,7 +273,7 @@ def evaluate_single_constraint(
     # Independent verification of extracted numeric value against source_quote when provided.
     if obligation.source_quote and _is_numeric(obligation.value):
         qcheck = verify_numeric_value_in_quote(
-            obligation.value, obligation.unit, obligation.source_quote
+            obligation.value, effective_unit, obligation.source_quote
         )
         if qcheck["conflict"]:
             return {
@@ -334,7 +344,7 @@ def evaluate_single_constraint(
             "requires_review": True,
         }
 
-    units_ok, unit_reason = _units_compatible(obligation.unit, constraint.unit)
+    units_ok, unit_reason = _units_compatible(effective_unit, constraint.unit)
     if not units_ok:
         return {
             **base,

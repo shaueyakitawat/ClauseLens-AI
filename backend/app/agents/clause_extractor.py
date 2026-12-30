@@ -20,6 +20,7 @@ from app.services.llm_service import GeminiService, LLMCallMetadata, LLMServiceE
 from app.services.trace_service import TraceService
 from app.tools.evidence_validator import verify_source_quote
 from app.tools.obligation_types import (
+    normalize_measurement_unit,
     normalize_obligation_type,
     verify_numeric_value_in_quote,
 )
@@ -167,6 +168,11 @@ async def extract_contract_facts(
             matched_quote = (
                 ev_check["matched_text"] if ev_check["verified"] else odto.source_quote
             )
+            resolved_unit = odto.unit
+            if ev_check["verified"] and isinstance(resolved_value, (int, float)) and not isinstance(resolved_value, bool):
+                resolved_unit = normalize_measurement_unit(
+                    odto.unit, matched_quote, resolved_value
+                )
             canonical_type = normalize_obligation_type(
                 odto.obligation_type,
                 comparison_context=odto.comparison_context,
@@ -181,7 +187,7 @@ async def extract_contract_facts(
             # Independently verify extracted numeric value against its verbatim source quote.
             if ev_check["verified"] and isinstance(resolved_value, (int, float)) and not isinstance(resolved_value, bool):
                 num_check = verify_numeric_value_in_quote(
-                    resolved_value, odto.unit, matched_quote
+                    resolved_value, resolved_unit, matched_quote
                 )
                 if num_check["conflict"]:
                     numeric_conflict = True
@@ -205,7 +211,7 @@ async def extract_contract_facts(
                     beneficiary_party=odto.beneficiary_party,
                     action=odto.action,
                     value=resolved_value,
-                    unit=odto.unit,
+                    unit=resolved_unit,
                     comparison_context=odto.comparison_context,
                     condition=odto.condition,
                     exceptions=list(odto.exceptions),

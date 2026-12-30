@@ -263,9 +263,13 @@ class GeminiService:
         return self._client, self._settings.resolved_llm_model or ""
 
     async def _call_with_retry(
-        self, coro_factory: Callable[[], Awaitable[Any]]
+        self,
+        coro_factory: Callable[[], Awaitable[Any]],
+        *,
+        max_retries: Optional[int] = None,
     ) -> Tuple[Any, int]:
         secret = self._settings.resolved_llm_api_key
+        retry_limit = MAX_TRANSIENT_RETRIES if max_retries is None else max(0, max_retries)
         retries = 0
         while True:
             try:
@@ -278,7 +282,7 @@ class GeminiService:
                 classified = _classify_exception(exc, secret)
                 if (
                     classified.code in RETRYABLE_ERROR_CODES
-                    and retries < MAX_TRANSIENT_RETRIES
+                    and retries < retry_limit
                 ):
                     retries += 1
                     delay = BASE_BACKOFF_SECONDS * (2 ** (retries - 1))
@@ -286,7 +290,7 @@ class GeminiService:
                         "Transient Gemini error (%s); retrying %d/%d in %.1fs",
                         classified.code.value,
                         retries,
-                        MAX_TRANSIENT_RETRIES,
+                        retry_limit,
                         delay,
                     )
                     await asyncio.sleep(delay)
@@ -369,6 +373,7 @@ class GeminiService:
         user_prompt: str,
         response_model: Type[T],
         temperature: float = 0.1,
+        max_retries: Optional[int] = None,
     ) -> Tuple[T, LLMCallMetadata]:
         """Generate JSON conforming to response_model and validate via Pydantic."""
         client, model_name = self._require_client()
@@ -383,7 +388,8 @@ class GeminiService:
                 model=model_name,
                 contents=user_prompt,
                 config=config,
-            )
+            ),
+            max_retries=max_retries,
         )
         usage = _extract_usage(response, model_name)
         usage.retry_count = retries
@@ -582,6 +588,7 @@ class GeminiService:
         system_instruction: str,
         user_prompt: str,
         response_model: Type[T],
+        max_retries: Optional[int] = None,
     ) -> Tuple[T, LLMCallMetadata]:
         """Dedicated facade for semantic obligation review & redline generation."""
         return await self.generate_structured_output(
@@ -589,4 +596,5 @@ class GeminiService:
             user_prompt=user_prompt,
             response_model=response_model,
             temperature=0.1,
+            max_retries=max_retries,
         )

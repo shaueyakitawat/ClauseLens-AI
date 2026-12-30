@@ -463,6 +463,50 @@ def extract_quantities_from_text(text: str) -> Dict[str, object]:
     }
 
 
+_NON_PHYSICAL_UNIT_LABELS = {
+    "fee_reference_period",
+    "reference_period",
+    "notice_period",
+    "duration",
+    "term",
+    "period",
+    "time_period",
+    "payment_period",
+    "liability_period",
+}
+
+
+def normalize_measurement_unit(
+    unit: Optional[str],
+    source_quote: Optional[str],
+    value: object,
+) -> Optional[str]:
+    """Separate obligation category metadata from physical measurement units.
+
+    If `unit` is a semantic category label (like `fee_reference_period`) or empty,
+    recover the physical unit (`months`, `days`, `years`, etc.) ONLY when the
+    verified source quotation explicitly supports that exact value and unit.
+    Never invent or silently convert incompatible units.
+    """
+    raw = (unit or "").strip().lower().replace(" ", "_")
+    if raw and raw not in _NON_PHYSICAL_UNIT_LABELS:
+        return unit
+
+    if not source_quote or not isinstance(value, (int, float)) or isinstance(value, bool):
+        return unit
+
+    parsed = extract_quantities_from_text(source_quote)
+    quantities: List[Dict[str, object]] = parsed["quantities"]  # type: ignore[assignment]
+    if parsed["conflicts"]:
+        return unit
+
+    matching = [q for q in quantities if float(q["value"]) == float(value)]  # type: ignore[arg-type]
+    distinct_units = {str(q["unit"]) for q in matching if q.get("unit")}
+    if len(distinct_units) == 1:
+        return next(iter(distinct_units))
+    return unit
+
+
 def verify_numeric_value_in_quote(
     value: object,
     unit: Optional[str],

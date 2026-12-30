@@ -154,6 +154,8 @@ class OrchestrationArtifacts:
     not_applicable_rule_ids: Set[str] = field(default_factory=set)
     rounds_executed: int = 0
     budget_exhausted: bool = False
+    synthesis_failed: bool = False
+    synthesis_error: Optional[str] = None
     usage: LLMCallMetadata = field(default_factory=LLMCallMetadata)
 
 
@@ -430,6 +432,10 @@ async def run_orchestration_session(
         )
         session_completed = True
     except LLMServiceError as err:
+        safe_err = f"[{err.code.value}] {err.message}"
+        has_verified_tool_results = bool(
+            artifacts.looked_up_rules or artifacts.numeric_evaluations
+        )
         trace.complete_event(
             session_evt,
             status=ExecutionStatus.FAILED,
@@ -437,11 +443,34 @@ async def run_orchestration_session(
                 "partial_tool_calls_completed": len(artifacts.gemini_requested_tools),
                 "tools_invoked": sorted(set(artifacts.gemini_requested_tools)),
                 "numeric_evaluations_preserved": len(artifacts.numeric_evaluations),
+                "optional_synthesis_failed": has_verified_tool_results,
             },
-            error_message=f"[{err.code.value}] {err.message}",
+            error_message=safe_err,
             retry_count=err.retry_count,
         )
         session_completed = True
+        # If native Gemini tool calls already completed successfully and only the optional
+        # natural-language synthesis turn failed, preserve verified artifacts and continue
+        # to independent semantic review (which may route to Groq fallback if needed).
+        if has_verified_tool_results:
+            artifacts.synthesis_failed = True
+            artifacts.synthesis_error = safe_err
+            trace.record_event(
+                "tool_orchestration_synthesis_failed",
+                tool_name="execute_tool_calling_session",
+                execution_source=ExecutionSource.ORCHESTRATOR,
+                status=ExecutionStatus.FAILED,
+                safe_output_summary={
+                    "numeric_evaluations_preserved": len(artifacts.numeric_evaluations),
+                    "looked_up_rules_preserved": len(artifacts.looked_up_rules),
+                    "tools_invoked": sorted(set(artifacts.gemini_requested_tools)),
+                },
+                error_message=(
+                    f"Optional post-tool synthesis failed ({safe_err}); "
+                    "continuing semantic review with verified tool artifacts."
+                ),
+            )
+            return artifacts
         raise
     except asyncio.CancelledError:
         trace.complete_event(

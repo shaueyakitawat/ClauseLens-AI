@@ -37,7 +37,7 @@ EXTRACTION RULES:
    NEVER label a termination-for-convenience notice as a non-renewal notice.
 5. For numerical obligations:
    - Extract exact numeric value in `numeric_value` (or leave null if absent/unclear, e.g., "reasonable prior notice").
-   - Distinguish exact units: `days`, `business_days`, `calendar_days`, `months`, `years`, `percent`, currency code (e.g., `USD`, `INR`, `EUR`), or `fee_reference_period`.
+   - Distinguish exact physical units: `days`, `business_days`, `calendar_days`, `months`, `years`, `percent`, or currency code (e.g., `USD`, `INR`, `EUR`). NEVER put category metadata like `fee_reference_period` in `unit` — use the physical unit (e.g., `months`) and keep `liability_cap_fees_period` in `comparison_context`.
    - Handle textual quantities such as "thirty days", "thirty (30) days", "twelve (12) months", "three (3) months", "Net 30", and "within 45 days of receipt".
    - If words and digits contradict each other (e.g., "thirty (15) days"), set `numeric_conflict=true` and describe the conflict in `numeric_conflict_detail`. Do NOT guess which one is right.
    - Use `comparison_context` to describe what the number measures (e.g., "initial_term", "renewal_term_duration", "non_renewal_notice", "termination_for_convenience_notice", "payment_due_period", "late_payment_interest", "liability_cap_fees_period").

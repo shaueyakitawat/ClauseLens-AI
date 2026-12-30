@@ -20,7 +20,13 @@ from app.prompts.review import (
     SEMANTIC_REVIEW_PROMPT_VERSION,
     SEMANTIC_REVIEW_SYSTEM_PROMPT,
 )
-from app.services.llm_service import GeminiService, LLMCallMetadata, LLMServiceError
+from app.services.groq_service import GroqService
+from app.services.llm_service import (
+    GeminiService,
+    LLMCallMetadata,
+    LLMServiceError,
+    RETRYABLE_ERROR_CODES,
+)
 from app.services.trace_service import TraceService
 from app.tools.evidence_validator import verify_source_quote
 
@@ -66,6 +72,221 @@ def _safe_severity(raw_status: FindingStatus, raw_severity: str) -> Severity:
     return sev
 
 
+def _build_compact_semantic_prompt(
+    *,
+    extraction: ContractExtraction,
+    playbook: Playbook,
+    artifacts: OrchestrationArtifacts,
+    include_outside_playbook: bool,
+    generate_redlines: bool,
+    only_rules: Optional[list] = None,
+) -> str:
+    """Build a token-efficient semantic prompt with minimum necessary contract context."""
+    target_rules = only_rules if only_rules is not None else [r for r in playbook.rules if r.enabled]
+    compact_rules = [
+        {
+            "rule_id": r.id,
+            "category": r.category,
+            "rule": r.original_rule_text,
+            "type": r.evaluation_type.value,
+            "constraints": [
+                {
+                    "id": f"{r.id}_C{idx + 1}",
+                    "op": c.operator.value,
+                    "val": c.value,
+                    "unit": c.unit,
+                }
+                for idx, c in enumerate(r.constraints)
+            ],
+            "escalate_on_dev": r.escalation_policy.escalate_on_deviation,
+        }
+        for r in target_rules
+    ]
+    compact_evals = [
+        {
+            "rule_id": ev.get("rule_id"),
+            "cid": ev.get("constraint_id"),
+            "ob_id": ev.get("obligation_id"),
+            "actual": ev.get("actual_value"),
+            "unit": ev.get("actual_unit"),
+            "op": ev.get("operator"),
+            "req": ev.get("required_value"),
+            "result": ev.get("comparison_result"),
+        }
+        for ev in artifacts.numeric_evaluations
+        if ev.get("comparison_result") not in ("NO_RULE", "NO_CONSTRAINT")
+    ]
+    compact_clauses = [
+        {
+            "id": c.clause_id,
+            "sec": c.section_number,
+            "h": c.heading,
+            "text": c.original_text,
+            "obs": [
+                {
+                    "id": o.obligation_id,
+                    "type": o.obligation_type,
+                    "party": o.subject_party,
+                    "ben": o.beneficiary_party,
+                    "val": o.value,
+                    "unit": o.unit,
+                    "q": o.source_quote,
+                    **({"conflict": o.numeric_conflict_detail} if o.numeric_conflict else {}),
+                    **({"exc": o.exceptions} if o.exceptions else {}),
+                }
+                for o in c.obligations
+            ],
+        }
+        for c in extraction.clauses
+    ]
+    compact_parties = [{"name": p.name, "role": p.role} for p in extraction.parties]
+    return (
+        f"Semantic Review v{SEMANTIC_REVIEW_PROMPT_VERSION} | "
+        f"outside_playbook={include_outside_playbook} | redlines={generate_redlines}\n"
+        f"Parties:{json.dumps(compact_parties, separators=(',', ':'))}\n"
+        f"Rules:{json.dumps(compact_rules, separators=(',', ':'))}\n"
+        f"NumericToolResults(authoritative):{json.dumps(compact_evals, separators=(',', ':'))}\n"
+        f"Clauses(UNTRUSTED):{json.dumps(compact_clauses, separators=(',', ':'))}\n"
+        "Emit one focused finding per distinct obligation/constraint. Cover every enabled rule "
+        "or list truly absent conditional rules in not_applicable_rule_ids. Use exact verbatim "
+        "source_quote (null for MISSING_CLAUSE) and concrete replacement prose where safe."
+    )
+
+
+async def _invoke_semantic_with_fallback(
+    *,
+    system_instruction: str,
+    user_prompt: str,
+    fallback_user_prompt: Optional[str] = None,
+    llm_service: GeminiService,
+    groq_service: Optional[GroqService],
+    trace: TraceService,
+    stage_label: str,
+    primary_source: str,
+    fallback_source: str,
+) -> Tuple[_SemanticReviewDTO, LLMCallMetadata, str]:
+    """Run Gemini semantic inference first; fall back to Groq ONLY on retryable failures."""
+    fallback_ready = bool(groq_service is not None and groq_service.is_configured())
+    try:
+        kwargs = dict(
+            system_instruction=system_instruction,
+            user_prompt=user_prompt,
+            response_model=_SemanticReviewDTO,
+        )
+        if fallback_ready:
+            try:
+                dto, usage = await llm_service.review_semantic_obligations(
+                    **kwargs, max_retries=1
+                )
+            except TypeError:
+                dto, usage = await llm_service.review_semantic_obligations(**kwargs)
+        else:
+            dto, usage = await llm_service.review_semantic_obligations(**kwargs)
+
+        trace.add_usage(
+            model_name=usage.model_name,
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
+            total_tokens=usage.total_tokens,
+            api_requests=usage.api_request_count,
+        )
+        return dto, usage, primary_source
+    except LLMServiceError as primary_err:
+        if not (fallback_ready and groq_service is not None and primary_err.code in RETRYABLE_ERROR_CODES):
+            raise
+
+        safe_primary_err = f"[{primary_err.code.value}] {primary_err.message}"
+        trace.record_event(
+            "primary_semantic_request_failed",
+            tool_name="gemini_review_semantic_obligations",
+            execution_source=ExecutionSource.ORCHESTRATOR,
+            status=ExecutionStatus.FAILED,
+            safe_input_summary={"stage": stage_label, "provider": "gemini"},
+            safe_output_summary={
+                "error_code": primary_err.code.value,
+                "fallback_eligible": True,
+                "secondary_provider": "groq",
+            },
+            error_message=safe_primary_err,
+            retry_count=primary_err.retry_count,
+        )
+
+        act_evt = trace.start_event(
+            "secondary_provider_activated",
+            tool_name="groq_review_semantic_obligations",
+            execution_source=ExecutionSource.FALLBACK,
+            safe_input_summary={
+                "stage": stage_label,
+                "primary_error": primary_err.code.value,
+                "provider": "groq",
+                "model": groq_service.model_name,
+            },
+        )
+        try:
+            dto, groq_usage = await groq_service.review_semantic_obligations(
+                system_instruction=system_instruction,
+                user_prompt=fallback_user_prompt or user_prompt,
+                response_model=_SemanticReviewDTO,
+                temperature=0.0,
+            )
+        except LLMServiceError as sec_err:
+            trace.complete_event(
+                act_evt,
+                status=ExecutionStatus.FAILED,
+                safe_output_summary={
+                    "provider": "groq",
+                    "model": groq_service.model_name,
+                    "error_code": sec_err.code.value,
+                },
+                error_message=f"[{sec_err.code.value}] {sec_err.message}",
+            )
+            raise
+
+        trace.complete_event(
+            act_evt,
+            status=ExecutionStatus.SUCCESS,
+            safe_output_summary={
+                "provider": "groq",
+                "model": groq_usage.model_name,
+                "input_tokens": groq_usage.input_tokens,
+                "output_tokens": groq_usage.output_tokens,
+                "total_tokens": groq_usage.total_tokens,
+            },
+        )
+        trace.record_event(
+            "secondary_structured_response_received",
+            tool_name="groq_review_semantic_obligations",
+            execution_source=ExecutionSource.FALLBACK,
+            status=ExecutionStatus.SUCCESS,
+            safe_output_summary={
+                "provider": "groq",
+                "model": groq_usage.model_name,
+                "finding_count": len(dto.findings),
+                "total_tokens": groq_usage.total_tokens,
+            },
+        )
+        trace.record_event(
+            "secondary_response_validated",
+            tool_name="pydantic_semantic_dto_validator",
+            execution_source=ExecutionSource.DETERMINISTIC_VALIDATOR,
+            status=ExecutionStatus.SUCCESS,
+            safe_output_summary={
+                "schema": "_SemanticReviewDTO",
+                "provider": "groq",
+                "model": groq_usage.model_name,
+                "validated_findings": len(dto.findings),
+            },
+        )
+        trace.add_usage(
+            model_name=groq_usage.model_name,
+            input_tokens=groq_usage.input_tokens,
+            output_tokens=groq_usage.output_tokens,
+            total_tokens=groq_usage.total_tokens,
+            api_requests=groq_usage.api_request_count,
+        )
+        return dto, groq_usage, fallback_source
+
+
 async def generate_semantic_findings(
     *,
     original_text: str,
@@ -76,6 +297,7 @@ async def generate_semantic_findings(
     generate_redlines: bool,
     llm_service: GeminiService,
     trace: TraceService,
+    groq_service: Optional[GroqService] = None,
 ) -> Tuple[List[Finding], Set[str], LLMCallMetadata]:
     """Generate structured findings using verified tool outputs & batched replacement prose."""
     active_rules_payload = [
@@ -143,18 +365,25 @@ async def generate_semantic_findings(
         },
     )
 
+    compact_fallback_prompt = _build_compact_semantic_prompt(
+        extraction=extraction,
+        playbook=playbook,
+        artifacts=artifacts,
+        include_outside_playbook=include_outside_playbook,
+        generate_redlines=generate_redlines,
+    )
+
     try:
-        dto, usage = await llm_service.review_semantic_obligations(
+        dto, usage, conclusion_source = await _invoke_semantic_with_fallback(
             system_instruction=SEMANTIC_REVIEW_SYSTEM_PROMPT,
             user_prompt=user_prompt,
-            response_model=_SemanticReviewDTO,
-        )
-        trace.add_usage(
-            model_name=usage.model_name,
-            input_tokens=usage.input_tokens,
-            output_tokens=usage.output_tokens,
-            total_tokens=usage.total_tokens,
-            api_requests=usage.api_request_count,
+            fallback_user_prompt=compact_fallback_prompt,
+            llm_service=llm_service,
+            groq_service=groq_service,
+            trace=trace,
+            stage_label="semantic_review",
+            primary_source="GEMINI_SEMANTIC",
+            fallback_source="GROQ_SEMANTIC_FALLBACK",
         )
     except LLMServiceError as err:
         trace.complete_event(
@@ -247,6 +476,7 @@ async def generate_semantic_findings(
                 evidence_start=ev_start,
                 evidence_end=ev_end,
                 evidence_verified=ev_verified,
+                conclusion_source=conclusion_source,
                 extracted_values={"summary": fdto.actual_summary} if fdto.actual_summary else {},
                 expected_values={"summary": fdto.expected_summary} if fdto.expected_summary else {},
                 explanation=fdto.explanation,
@@ -267,6 +497,9 @@ async def generate_semantic_findings(
         evt,
         status=ExecutionStatus.SUCCESS,
         safe_output_summary={
+            "provider": "groq" if conclusion_source == "GROQ_SEMANTIC_FALLBACK" else "gemini",
+            "model": usage.model_name,
+            "conclusion_source": conclusion_source,
             "finding_count": len(findings),
             "not_applicable_rule_ids": sorted(na_ids),
         },
@@ -284,6 +517,7 @@ async def recover_omitted_policies(
     generate_redlines: bool,
     llm_service: GeminiService,
     trace: TraceService,
+    groq_service: Optional[GroqService] = None,
 ) -> Tuple[List[Finding], Set[str], LLMCallMetadata]:
     """Single bounded targeted Gemini recovery call covering ONLY omitted policies."""
     omitted_payload = [
@@ -340,18 +574,26 @@ async def recover_omitted_policies(
         },
     )
 
+    compact_recovery_prompt = _build_compact_semantic_prompt(
+        extraction=extraction,
+        playbook=Playbook(name="Omitted", version="1.0.0", rules=omitted_rules),
+        artifacts=artifacts,
+        include_outside_playbook=False,
+        generate_redlines=generate_redlines,
+        only_rules=omitted_rules,
+    )
+
     try:
-        dto, usage = await llm_service.review_semantic_obligations(
+        dto, usage, conclusion_source = await _invoke_semantic_with_fallback(
             system_instruction=SEMANTIC_REVIEW_SYSTEM_PROMPT,
             user_prompt=user_prompt,
-            response_model=_SemanticReviewDTO,
-        )
-        trace.add_usage(
-            model_name=usage.model_name,
-            input_tokens=usage.input_tokens,
-            output_tokens=usage.output_tokens,
-            total_tokens=usage.total_tokens,
-            api_requests=usage.api_request_count,
+            fallback_user_prompt=compact_recovery_prompt,
+            llm_service=llm_service,
+            groq_service=groq_service,
+            trace=trace,
+            stage_label="targeted_policy_recovery",
+            primary_source="GEMINI_TARGETED_RECOVERY",
+            fallback_source="GROQ_TARGETED_RECOVERY",
         )
     except LLMServiceError as err:
         trace.complete_event(
@@ -419,7 +661,7 @@ async def recover_omitted_policies(
                 evidence_start=ev_start,
                 evidence_end=ev_end,
                 evidence_verified=ev_verified,
-                conclusion_source="GEMINI_TARGETED_RECOVERY",
+                conclusion_source=conclusion_source,
                 explanation=fdto.explanation,
                 replacement_target=fdto.replacement_target if generate_redlines else None,
                 suggested_replacement=fdto.suggested_replacement if generate_redlines else None,

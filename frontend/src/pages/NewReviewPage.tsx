@@ -19,7 +19,7 @@ import {
   parseContractText,
   uploadDocumentFile,
 } from '@/services/api';
-import type { DocumentParseResult, Playbook, ReviewOptions } from '@/types/api';
+import type { DocumentParseResult, HealthResponse, Playbook, ReviewOptions } from '@/types/api';
 import { formatFileSize, loadSessionPlaybook } from '@/utils/format';
 import { cn } from '@/utils/cn';
 
@@ -27,12 +27,14 @@ interface NewReviewPageProps {
   defaultPlaybook: Playbook | null;
   playbookLoading: boolean;
   backendConnected: boolean;
+  health?: HealthResponse | null;
 }
 
 export function NewReviewPage({
   defaultPlaybook,
   playbookLoading,
   backendConnected,
+  health,
 }: NewReviewPageProps) {
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -467,6 +469,15 @@ export function NewReviewPage({
               <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-text-muted" />
               <span>
                 AI suggestions require human review and do not constitute legal advice.
+                {health?.semantic_fallback_configured ? (
+                  <span className="mt-1 block text-[11px] text-text-muted">
+                    If the primary provider is unavailable, minimal contract context may be processed by the configured secondary provider (
+                    <span className="font-mono">
+                      {health.secondary_provider || 'groq'} / {health.secondary_model}
+                    </span>
+                    ).
+                  </span>
+                ) : null}
               </span>
             </div>
           </div>

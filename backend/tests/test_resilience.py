@@ -348,6 +348,15 @@ def test_failure_after_round1_numeric_evaluation_preserves_tool_results_and_sqli
         )
 
     llm.execute_tool_calling_session = AsyncMock(side_effect=_tool_session_fails_on_synthesis)
+    llm.review_semantic_obligations = AsyncMock(
+        side_effect=LLMServiceError(
+            LLMErrorCode.SERVICE_UNAVAILABLE,
+            "Gemini service is temporarily unavailable (HTTP 503).",
+            retryable=True,
+            retry_count=1,
+            status_code=503,
+        )
+    )
 
     import app.services.review_service as rs
     orig = rs.extract_contract_facts
@@ -386,7 +395,9 @@ def test_failure_after_round1_numeric_evaluation_preserves_tool_results_and_sqli
     reloaded = SQLiteSessionStore(db_path, retention_days=7).get_review(review.review_id)
     assert reloaded is not None
     assert reloaded.status == ReviewStatus.PARTIAL
-    assert reloaded.failed_stage == "TOOL_ORCHESTRATION"
+    # Optional synthesis failure allowed pipeline to reach SEMANTIC_REVIEW with preserved tool results.
+    assert reloaded.failed_stage == "SEMANTIC_REVIEW"
+    assert any(e.step_name == "tool_orchestration_synthesis_failed" for e in reloaded.execution_trace)
     assert len(reloaded.findings) == len(result.findings)
     assert reloaded.summary.incomplete_checks >= 3
     _assert_no_running_events(reloaded)

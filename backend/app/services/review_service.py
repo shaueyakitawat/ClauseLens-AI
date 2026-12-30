@@ -38,6 +38,7 @@ from app.models.review import (
     ReviewStatus,
     ReviewSummary,
 )
+from app.services.groq_service import GroqService
 from app.services.llm_service import GeminiService, LLMErrorCode, LLMServiceError
 from app.services.playbook_service import load_default_playbook, validate_playbook_payload
 from app.services.reconciliation_service import (
@@ -464,11 +465,13 @@ async def execute_review_pipeline(
     request: ReviewRequest,
     session_store: SessionStore,
     llm_service: Optional[GeminiService] = None,
+    groq_service: Optional[GroqService] = None,
     settings: Optional[Settings] = None,
 ) -> ReviewResult:
     """Execute the full traceable Gemini-powered pipeline with Phase 3 trust engine."""
     cfg = settings or get_settings()
     llm = llm_service or GeminiService(cfg)
+    groq = groq_service or GroqService(cfg)
     trace = TraceService(review_id=review_id, model_name=llm.model_name)
     start_perf = time.perf_counter()
 
@@ -595,6 +598,7 @@ async def execute_review_pipeline(
             generate_redlines=request.review_options.generate_redlines,
             llm_service=llm,
             trace=trace,
+            groq_service=groq,
         )
         raw_findings = list(raw_findings)
         claimed_na_ids = set(claimed_na_ids)
@@ -639,6 +643,7 @@ async def execute_review_pipeline(
                     generate_redlines=request.review_options.generate_redlines,
                     llm_service=llm,
                     trace=trace,
+                    groq_service=groq,
                 )
                 raw_findings.extend(rec_findings)
                 if rec_na:

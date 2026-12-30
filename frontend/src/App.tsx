@@ -27,6 +27,7 @@ function AppContent() {
               defaultPlaybook={playbook}
               playbookLoading={loading}
               backendConnected={connected}
+              health={health}
             />
           }
         />

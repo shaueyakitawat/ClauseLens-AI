@@ -35,6 +35,13 @@ class Settings(BaseSettings):
     llm_base_url: Optional[str] = Field(default=None)
     llm_timeout_seconds: int = Field(default=60, ge=1, le=300)
 
+    # Optional independent secondary semantic provider (Groq OpenAI-compatible API)
+    groq_api_key: Optional[str] = Field(default=None, repr=False)
+    groq_model: str = Field(default="openai/gpt-oss-120b")
+    groq_base_url: str = Field(default="https://api.groq.com/openai/v1")
+    groq_timeout_seconds: int = Field(default=35, ge=1, le=180)
+    semantic_fallback_enabled: bool = Field(default=False)
+
     max_upload_size_mb: int = Field(default=10, ge=1, le=100)
     review_retention_days: int = Field(default=7, ge=1, le=90)
     review_db_path: Optional[str] = Field(default=None)
@@ -66,6 +73,29 @@ class Settings(BaseSettings):
             self.resolved_llm_provider
             and self.resolved_llm_api_key
             and self.resolved_llm_model
+        )
+
+    @property
+    def resolved_groq_api_key(self) -> Optional[str]:
+        key = (self.groq_api_key or "").strip()
+        return key or None
+
+    @property
+    def resolved_groq_model(self) -> Optional[str]:
+        model = (self.groq_model or "").strip()
+        return model or None
+
+    @property
+    def resolved_groq_base_url(self) -> str:
+        return (self.groq_base_url or "https://api.groq.com/openai/v1").strip().rstrip("/")
+
+    @property
+    def semantic_fallback_configured(self) -> bool:
+        """True only when fallback is explicitly enabled and Groq key + model are set."""
+        return bool(
+            self.semantic_fallback_enabled
+            and self.resolved_groq_api_key
+            and self.resolved_groq_model
         )
 
     @property

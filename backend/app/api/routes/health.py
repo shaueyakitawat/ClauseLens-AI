@@ -21,4 +21,8 @@ def get_health(request: Request) -> dict:
         "llm_model": settings.resolved_llm_model,
         "ai_provider_configured": settings.ai_provider_configured,
         "ai_provider_verified": verified,
+        "semantic_fallback_enabled": settings.semantic_fallback_enabled,
+        "semantic_fallback_configured": settings.semantic_fallback_configured,
+        "secondary_provider": "groq" if settings.semantic_fallback_configured else None,
+        "secondary_model": settings.resolved_groq_model if settings.semantic_fallback_configured else None,
     }
