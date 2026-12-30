@@ -1,6 +1,18 @@
 # Debug Log
 
-Genuine issues encountered and resolved across Phases 1–3 of ClauseLens AI.
+[Review flow](ARCHITECTURE.md) · [Reproduce the tests](TEST_CASES.md#automated-backend-tests)
+
+## A valid clause ID hid a fabricated quotation
+
+**Reproduction.** A mocked chat response claimed that the customer owned the data. It referenced the real Section 5 identifier but supplied an invented quotation. The sample contract assigns ownership to the vendor. The API returned `GROUNDED` with a null quote.
+
+**Diagnosis.** Quote verification discarded the invented text, but the surviving clause ID still counted as supporting evidence.
+
+**Correction.** [Citation validation](../backend/app/services/contract_chat_service.py) checks the quoted text against the referenced clause and checks the relationship between finding and clause IDs. When every supplied citation fails, the API withholds the answer and returns `INSUFFICIENT_EVIDENCE`. A mixture of valid and invalid citations cannot receive full grounding.
+
+**Verification.** Replaying the mocked failure returned the safe response and an empty citation list. [Regression tests](../backend/tests/test_contract_chat.py) also exercise missing quotes, mismatched references and mixed citation quality. A matching quotation establishes provenance. A reviewer still needs to check the interpretation.
+
+The sections below retain the development history, including results from earlier revisions.
 
 ## Phase 1
 
