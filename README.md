@@ -6,6 +6,10 @@ ClauseLens compares a vendor agreement with a procurement playbook. Select a fin
 
 [Run locally](#run-locally) · [Run the tests](#run-the-tests) · [Architecture](docs/ARCHITECTURE.md) · [Debugging log](docs/DEBUG_LOG.md) · [AI tool use](docs/AI_USAGE.md)
 
+**Start with Section 1.** The same paragraph contains a 12-month term, a 10-day non-renewal window and a 7-day termination notice. A correct termination edit changes only the 7-day notice. The separate renewal edit must preserve the contract term.
+
+[Check the sample outcomes](#sample-review-guide) · [Reproduce the mapping checks without an API key](docs/TEST_CASES.md#automated-backend-tests) · [See how an incorrect tool argument was caught](docs/DEBUG_LOG.md#semantic-obligation-mapping--tool-argument-validation)
+
 ![ClauseLens review workspace with contract evidence, suggested changes and reviewer actions](docs/screenshots/03_review_workspace.png)
 
 ## Try the sample
@@ -18,6 +22,23 @@ ClauseLens compares a vendor agreement with a procurement playbook. Select a fin
 6. Select **Ask ClauseLens** in the review workspace header for evidence-grounded conversational Q&A with validated source citations and contextual follow-ups (single bounded request per question, non-mutating).
 
 Use the [sample contract](backend/app/data/sample_contract.txt) and [default playbook](backend/app/data/default_playbook.json) or supply your own text, TXT, text-based PDF or DOCX. Review IDs from development runs are local to their database.
+
+## Sample review guide
+
+Use the original playbook for this walkthrough. These are review targets. Generated wording, finding order and the availability of verified edits can vary.
+
+| Section | What to inspect | Reviewer action |
+| --- | --- | --- |
+| 1 · Term and renewal | Two distinct notice periods fall below 30 days. The agreement is silent on penalty-free cancellation. | Check the two edits separately. Ask for explicit cancellation terms without assuming a penalty exists. |
+| 2 · Payment | Payment is due within 15 days of receipt. | Escalate under R006 even when a Net 30 draft is available. Preserve the separate interest provision. |
+| 3 · Liability | The cap covers only the vendor. The next sentence excludes consequential damages. | Check the party scope and exclusion separately from the numerical comparison below. |
+| 4 · Indemnification | The customer indemnifies the vendor, which expressly disclaims reciprocal duties. | Check that a proposed mutual clause also removes the contradictory disclaimer. |
+| 5 · Data | The vendor claims ownership and a right to reuse data for product improvement. | Inspect both rights. Changing the owner alone may leave broad reuse rights intact. |
+| 6 · Governing law | Law and exclusive venue follow the vendor's headquarters. | Request an approved alternative before drafting a specific venue. |
+
+**Example of a narrowly scoped edit** for Section 1, shown for comparison with a live run.
+
+> Either party may terminate for convenience upon ~~7~~ **30** days' written notice.
 
 ## How review decisions work
 
@@ -119,6 +140,8 @@ The [development test record](docs/TEST_CASES.md) reports **104 passing backend 
 | How are edits validated and applied? | [Redline validator](backend/app/tools/redline_validator.py), [decision service](backend/app/services/redline_service.py) and [regression tests](backend/tests/test_context_redline_validation.py) |
 | When does the system defer to a person? | [Uncertainty engine](backend/app/tools/uncertainty_engine.py) and [triage tests](backend/tests/test_escalation_triage.py) |
 | How are provider failures handled? | [Review service](backend/app/services/review_service.py), [resilience tests](backend/tests/test_resilience.py) and [Groq tests](backend/tests/test_groq_fallback.py) |
+| What keeps rejected edits out of active conflicts? | [Decision regression tests](backend/tests/test_audit_fixes.py) |
+| Can a real clause ID hide an invented quote? | [Citation validation](backend/app/services/contract_chat_service.py) and [chat tests](backend/tests/test_contract_chat.py) |
 
 ## Prototype boundaries
 
