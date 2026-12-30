@@ -356,6 +356,7 @@ def validate_redline(
                     rule=rule,
                     constraint=constraint,
                     constraint_id=cid,
+                    check_semantic_compatibility=False,
                 )
                 post_edit_result = ev["comparison_result"]
                 if post_edit_result == "PASS":

@@ -113,3 +113,42 @@ Genuine issues encountered and resolved across Phases 1–3 of ClauseLens AI.
   5. Updated `policy_coverage.py`, `FindingsNavigator.tsx`, and `ReviewWorkspacePage.tsx` with explicit dispositions (`Evaluated`, `Not applicable`, `Missing info`, `Incomplete`, `Needs review`) and warning banner for any incomplete rule.
   6. Added explicit instruction in `SEMANTIC_REVIEW_SYSTEM_PROMPT` clarifying that a passing numeric clause is `COMPLIANT`, never `not_applicable`.
 - **Regression tests:** Added 9 tests in `backend/tests/test_coverage_reliability.py` (`59 passed, 0 failed`). Verified live in `rev-e797349a375e`: `not_applicable_rule_ids: []`, final coverage `7/7`, `0` incomplete.
+
+## Semantic Obligation Mapping & Tool-Argument Validation
+
+### 17. Auto-Renewal Notice Evaluated Against Initial Contract Duration (`rev-e797349a375e`)
+- **Problem:** In live review `rev-e797349a375e`, Gemini passed the `12 months` initial-term obligation to `evaluate_numeric_constraints` for `R003_C1` (non-renewal notice, `>= 30 days`) instead of the actual `10 days` non-renewal notice obligation. The backend blocked the incompatible unit comparison but surfaced a permanent `SAFETY_CHECK` mandatory escalation.
+- **Root cause:**
+  1. `ExtractedObligation.obligation_type` was unconstrained free text (`"general"`), so extraction/orchestration lacked canonical semantic distinction between durations and notice periods.
+  2. `RuleConstraint` carried no semantic applicability metadata (`applicable_obligation_types` / `disallowed_obligation_types`), so `rule_evaluator.py` validated unit compatibility only (insufficient when two distinct obligations share `days`).
+  3. `evaluate_numeric_constraints` had no semantic pre-check or deterministic single-candidate recovery, so `review_service.py` propagated `INCOMPATIBLE_UNIT` directly into permanent mandatory escalation.
+  4. Extracted numbers were not independently verified against verbatim `source_quote` text for word/digit conflicts or day-qualifier mismatches.
+- **Fix:**
+  1. Added `backend/app/tools/obligation_types.py` with 17 canonical `ObligationType` values, alias normalization (`normalize_obligation_type`), English word-number parsing (`thirty (30) days`, `twelve (12) months`, `Net 30`, `within 45 days of receipt`), word-vs-digit conflict detection, and `verify_numeric_value_in_quote`.
+  2. Extended `RuleConstraint` in `backend/app/models/playbook.py` and annotated `backend/app/data/default_playbook.json` with configuration-driven `semantic_role`, `applicable_obligation_types`, and `disallowed_obligation_types` while preserving original rule wording verbatim.
+  3. Added `check_obligation_compatibility`, `find_compatible_obligations`, sibling conflict detection across distinct clauses, `OBLIGATION_MISMATCH` rejection, and safe single-verified-candidate deterministic recovery in `backend/app/tools/rule_evaluator.py`.
+  4. Updated `orchestrator.py` to record `obligation_mapping_recovery` / `obligation_mapping_rejected` audit trace events, and updated `reconciliation_service.py` and `review_service.py` to prefer recovered evaluations and avoid permanent escalation when deterministic recovery succeeded.
+  5. Updated `prompts/extraction.py`, `prompts/review.py`, and `playbook_lookup.py` to expose canonical obligation types and constraint applicability metadata.
+  6. Updated `redline_validator.py` to pass `check_semantic_compatibility=False` on its synthetic replacement probe obligation.
+- **Verification:**
+  - `71 passed, 0 failed` (`backend/tests/test_obligation_mapping.py` adds 12 tests covering Cases A–J, word/digit conflicts, and day-qualifier mismatches); frontend `typecheck` and `vite build` passed (`1682` modules).
+  - Single fresh live run `rev-d9b7040fbcd6` (`75.79 s`): `clause_extraction` extracted `14/14` verified obligations with exact canonical types (`O001` `INITIAL_CONTRACT_TERM=12 months`, `O002` `RENEWAL_TERM_DURATION=12 months`, `O003` `NON_RENEWAL_NOTICE_PERIOD=10 days`, `O004` `TERMINATION_FOR_CONVENIENCE_NOTICE=7 days`, `O005` `PAYMENT_DUE_PERIOD=15 days`, `O007` `LIABILITY_CAP_FEE_PERIOD=3 months`). Gemini's round-1 tool call mapped every rule cleanly (`R001→O007`, `R002→O004`, `R003→O003`, `R006→O005`) with `corrected_count=0`, `rejected_mapping_count=0`, and `{'PASS': 1, 'FAIL': 3, 'MISSING_VALUE': 1}`. The subsequent Gemini orchestration synthesis turn returned a transient `HTTP 503` after 2 retries, so `rev-d9b7040fbcd6` ended `STATUS=FAILED` with zero fabricated findings.
+  - Minor remaining observation: trace event `[3] gemini_tool_orchestration` stayed in `RUNNING` status when `execute_tool_calling_session` raised `LLMServiceError` because `complete_event` lacked an exception handler around that session call.
+
+## Resilience, Trace Cleanup & Graceful Degradation
+
+### 18. HTTP 503 Discarded Verified Intermediate Results & Left Trace Event `RUNNING` (`rev-d9b7040fbcd6`)
+- **Problem:** In `rev-d9b7040fbcd6`, `clause_extraction` (`14/14` verified obligations) and round-1 `evaluate_numeric_constraints` (`PASS: 1, FAIL: 3, MISSING_VALUE: 1`) succeeded, then Gemini returned a transient `HTTP 503` on the post-tool synthesis call after 2 retries. The entire review became `FAILED` (discarding verified deterministic results), and trace event `[3] gemini_tool_orchestration` stayed `RUNNING`.
+- **Root cause:**
+  1. `orchestrator.py` called `trace.complete_event(session_evt, ...)` only on the happy path (no `try/except/finally`).
+  2. `review_service.py` had no `artifacts_out` sink for progressive tool results and returned `FAILED` whenever `review.findings` was empty, even when verified extraction and deterministic tool outputs already existed.
+  3. `llm_service.py` classified HTTP `500`/`502`/`503`/`504` under `NETWORK_FAILURE` instead of distinct `SERVICE_UNAVAILABLE`.
+- **Fix:**
+  1. Added `LLMErrorCode.SERVICE_UNAVAILABLE` (retryable) in `backend/app/services/llm_service.py` to distinguish HTTP 5xx outages from DNS/network errors, rate limits (`429`), timeouts, invalid credentials (`401`/`403`), and invalid structured output.
+  2. Added `TraceService.finalize_open_events(...)` in `backend/app/services/trace_service.py` to move any remaining `RUNNING`/`PENDING` events to a terminal state with duration and safe error details while keeping completed events untouched.
+  3. Wrapped `execute_tool_calling_session` in `backend/app/agents/orchestrator.py` with `try/except (LLMServiceError, asyncio.CancelledError, Exception)/finally` and added `artifacts_out` so verified intermediate tool outputs survive mid-session failures.
+  4. Implemented `_build_deterministic_fallback_findings` in `backend/app/services/review_service.py`: preserves verified deterministic findings tagged `DETERMINISTIC_FALLBACK` (enforcing mandatory escalation rules, zero fabricated replacements, zero auto-applied edits), marks unavailable semantic checks `INCOMPLETE` (`DETERMINISTIC_FALLBACK_INCOMPLETE`), sets `failed_stage` on `ReviewResult`, returns `PARTIAL` when meaningful verified deterministic findings exist (else `FAILED`), and calls `trace.finalize_open_events` in `except`/`finally`.
+  5. Updated `frontend/src/pages/ReviewWorkspacePage.tsx` and `frontend/src/types/api.ts` with a clear amber partial-review banner showing completed checks, verified findings, incomplete policies, failed stage, safe error line, and a bounded user-initiated **Retry as new review** button (preserving the previous partial review).
+- **Verification:**
+  - `76 passed, 0 failed` (5 new offline simulated-failure tests in `backend/tests/test_resilience.py`); frontend `typecheck` and `vite build` passed (`1682` modules, `3.94s`).
+  - Single fresh live run **`rev-2c12d3ae213d`** (`57.25 s`, `gemini-2.5-flash`, `6` API requests, `4` tool executions, `47,125` tokens): **`STATUS=COMPLETED`**, `COVERAGE=7/7`, `STUCK_RUNNING_EVENTS=[]`, `AUTO_SUGGEST=2` (`R002_C1`, `R003_C1`), `MANDATORY_ESCALATION=1` (`R006_C1` only), `REQUEST_CLARIFICATION=1` (`R007_C1`), `HUMAN_REVIEW=5` (`R001_C1` PASS w/ scope review, `R003_C2`, `R004_C1`, `R005_C1`, advisory `F009`).

@@ -19,6 +19,10 @@ from app.prompts.extraction import (
 from app.services.llm_service import GeminiService, LLMCallMetadata, LLMServiceError
 from app.services.trace_service import TraceService
 from app.tools.evidence_validator import verify_source_quote
+from app.tools.obligation_types import (
+    normalize_obligation_type,
+    verify_numeric_value_in_quote,
+)
 
 
 # Gemini-friendly structured output schemas (avoid untyped dicts / multi-unions).
@@ -159,29 +163,59 @@ async def extract_contract_facts(
             elif odto.source_quote:
                 unverified_quotes += 1
 
+            resolved_value = _resolve_value(odto)
+            matched_quote = (
+                ev_check["matched_text"] if ev_check["verified"] else odto.source_quote
+            )
+            canonical_type = normalize_obligation_type(
+                odto.obligation_type,
+                comparison_context=odto.comparison_context,
+                action=odto.action,
+                source_quote=matched_quote,
+                category=odto.category,
+            )
+            numeric_conflict = bool(odto.numeric_conflict)
+            numeric_conflict_detail = odto.numeric_conflict_detail
+            ambiguity_notes = list(odto.ambiguity_notes)
+
+            # Independently verify extracted numeric value against its verbatim source quote.
+            if ev_check["verified"] and isinstance(resolved_value, (int, float)) and not isinstance(resolved_value, bool):
+                num_check = verify_numeric_value_in_quote(
+                    resolved_value, odto.unit, matched_quote
+                )
+                if num_check["conflict"]:
+                    numeric_conflict = True
+                    numeric_conflict_detail = (
+                        numeric_conflict_detail or str(num_check["conflict_detail"])
+                    )
+                elif not num_check["verified"]:
+                    # Do not invent or silently overwrite — record verification warning in ambiguity_notes.
+                    reason_str = str(num_check["reason"])
+                    if reason_str not in ambiguity_notes:
+                        ambiguity_notes.append(f"Numeric verification warning: {reason_str}")
+
             obligations.append(
                 ExtractedObligation(
                     obligation_id=ob_id,
                     clause_id=cdto.clause_id or f"C{c_idx:03d}",
                     category=odto.category,
-                    obligation_type=odto.obligation_type,
+                    obligation_type=canonical_type.value,
+                    raw_obligation_type=odto.obligation_type,
                     subject_party=odto.subject_party,
                     beneficiary_party=odto.beneficiary_party,
                     action=odto.action,
-                    value=_resolve_value(odto),
+                    value=resolved_value,
                     unit=odto.unit,
                     comparison_context=odto.comparison_context,
                     condition=odto.condition,
                     exceptions=list(odto.exceptions),
-                    source_quote=(
-                        ev_check["matched_text"] if ev_check["verified"] else odto.source_quote
-                    ),
+                    source_quote=matched_quote,
                     source_start=ev_check["source_start"],
                     source_end=ev_check["source_end"],
                     evidence_verified=bool(ev_check["verified"]),
-                    ambiguity_notes=list(odto.ambiguity_notes),
-                    numeric_conflict=bool(odto.numeric_conflict),
-                    numeric_conflict_detail=odto.numeric_conflict_detail,
+                    ambiguity_notes=ambiguity_notes,
+                    numeric_conflict=numeric_conflict,
+                    numeric_conflict_detail=numeric_conflict_detail,
                 )
             )
 

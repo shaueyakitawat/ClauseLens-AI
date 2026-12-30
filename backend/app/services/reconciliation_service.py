@@ -26,7 +26,11 @@ from app.models.finding import (
     ValidationCheckResult,
 )
 from app.models.playbook import ConstraintOperator, Playbook, PlaybookRule, RuleConstraint
-from app.tools.rule_evaluator import canonicalize_unit, evaluate_single_constraint
+from app.tools.rule_evaluator import (
+    canonicalize_unit,
+    check_obligation_compatibility,
+    evaluate_single_constraint,
+)
 
 _STOPWORDS = {
     "the", "and", "for", "that", "this", "with", "under", "from", "must", "shall",
@@ -100,11 +104,19 @@ def find_candidate_evidence_for_rule(
         for ec in extraction.clauses:
             ec_tokens = _keywords(f"{ec.heading} {ec.category}")
             for ob in ec.obligations:
+                # Never pick an obligation explicitly disallowed for this constraint!
+                if constraint is not None:
+                    compat = check_obligation_compatibility(ob, rule, constraint)
+                    if not compat["compatible"] and constraint.applicable_obligation_types:
+                        continue
                 ob_tokens = _keywords(
                     f"{ob.category} {ob.obligation_type} {ob.comparison_context or ''} {ob.action}"
                 )
                 overlap = rk & (ob_tokens | ec_tokens)
                 score = len(overlap) * 2
+                # Strong boost for exact canonical obligation_type compatibility
+                if constraint is not None and constraint.applicable_obligation_types:
+                    score += 8
                 # Strong boost for direct obligation_type/comparison_context match
                 direct_overlap = rk & _keywords(f"{ob.obligation_type} {ob.comparison_context or ''}")
                 score += len(direct_overlap) * 3
@@ -114,7 +126,7 @@ def find_candidate_evidence_for_rule(
                     if req_unit and canonicalize_unit(ob.unit) == req_unit:
                         score += 4
                 # Avoid matching unrelated general clause headers only when zero obligation overlap
-                if not (rk & ob_tokens) and len(overlap) < 2:
+                if not (constraint and constraint.applicable_obligation_types) and not (rk & ob_tokens) and len(overlap) < 2:
                     continue
                 if score > best_ob_score:
                     best_ob_score = score
@@ -210,6 +222,7 @@ def _map_numeric_to_state(comp_result: Optional[str]) -> str:
         "MISSING_VALUE": ConstraintEvaluationState.MISSING_REQUIRED_INFORMATION.value,
         "INCOMPATIBLE_UNIT": ConstraintEvaluationState.AMBIGUOUS.value,
         "INCOMPATIBLE_SCOPE": ConstraintEvaluationState.AMBIGUOUS.value,
+        "OBLIGATION_MISMATCH": ConstraintEvaluationState.AMBIGUOUS.value,
         "SEMANTIC_REVIEW_REQUIRED": ConstraintEvaluationState.AMBIGUOUS.value,
     }
     return mapping.get(comp_result or "", ConstraintEvaluationState.INCOMPLETE.value)
@@ -324,7 +337,12 @@ def reconcile_policy_outcomes(
         rid = (ev.get("rule_id") or "").upper()
         cid = (ev.get("constraint_id") or "").upper()
         if rid and cid and ev.get("comparison_result") not in ("NO_RULE", "NO_CONSTRAINT"):
-            evals_by_constraint.setdefault((rid, cid), []).append(ev)
+            bucket = evals_by_constraint.setdefault((rid, cid), [])
+            # Prefer resolved/recovered evaluations ahead of unresolved mismatches.
+            if ev.get("comparison_result") in ("PASS", "FAIL", "CONFLICT") or ev.get("mapping_corrected"):
+                bucket.insert(0, ev)
+            else:
+                bucket.append(ev)
 
     reconciled_findings: List[Finding] = list(findings)
     reconciliation_rows: List[Dict[str, Any]] = []

@@ -15,7 +15,18 @@
           "operator": "lte",
           "value": 12,
           "unit": "months",
-          "description": "Maximum liability cap measured in months of fees paid under the agreement."
+          "description": "Maximum liability cap measured in months of fees paid under the agreement.",
+          "semantic_role": "fee_period",
+          "applicable_obligation_types": ["LIABILITY_CAP_FEE_PERIOD"],
+          "disallowed_obligation_types": [
+            "INITIAL_CONTRACT_TERM",
+            "RENEWAL_TERM_DURATION",
+            "NON_RENEWAL_NOTICE_PERIOD",
+            "TERMINATION_FOR_CONVENIENCE_NOTICE",
+            "TERMINATION_FOR_CAUSE_NOTICE",
+            "PAYMENT_DUE_PERIOD",
+            "CONFIDENTIALITY_PERIOD"
+          ]
         }
       ],
       "escalation_policy": {
@@ -38,7 +49,17 @@
           "operator": "gte",
           "value": 30,
           "unit": "days",
-          "description": "Minimum written notice period required for termination for convenience."
+          "description": "Minimum written notice period required for termination for convenience.",
+          "semantic_role": "notice_period",
+          "applicable_obligation_types": ["TERMINATION_FOR_CONVENIENCE_NOTICE"],
+          "disallowed_obligation_types": [
+            "INITIAL_CONTRACT_TERM",
+            "RENEWAL_TERM_DURATION",
+            "NON_RENEWAL_NOTICE_PERIOD",
+            "TERMINATION_FOR_CAUSE_NOTICE",
+            "PAYMENT_DUE_PERIOD",
+            "CONFIDENTIALITY_PERIOD"
+          ]
         }
       ],
       "escalation_policy": {
@@ -61,14 +82,34 @@
           "operator": "gte",
           "value": 30,
           "unit": "days",
-          "description": "Minimum notice period before automatic renewal takes effect."
+          "description": "Minimum notice period before automatic renewal takes effect.",
+          "semantic_role": "notice_period",
+          "applicable_obligation_types": ["NON_RENEWAL_NOTICE_PERIOD"],
+          "disallowed_obligation_types": [
+            "INITIAL_CONTRACT_TERM",
+            "RENEWAL_TERM_DURATION",
+            "TERMINATION_FOR_CONVENIENCE_NOTICE",
+            "TERMINATION_FOR_CAUSE_NOTICE",
+            "PAYMENT_DUE_PERIOD",
+            "CONFIDENTIALITY_PERIOD"
+          ]
         },
         {
           "metric": "cancellable_without_penalty",
           "operator": "required",
           "value": true,
           "unit": null,
-          "description": "Auto-renewal must be cancellable without penalty."
+          "description": "Auto-renewal must be cancellable without penalty.",
+          "semantic_role": "cancellation_condition",
+          "applicable_obligation_types": ["PENALTY_FREE_CANCELLATION"],
+          "disallowed_obligation_types": [
+            "INITIAL_CONTRACT_TERM",
+            "RENEWAL_TERM_DURATION",
+            "NON_RENEWAL_NOTICE_PERIOD",
+            "TERMINATION_FOR_CONVENIENCE_NOTICE",
+            "PAYMENT_DUE_PERIOD",
+            "CONFIDENTIALITY_PERIOD"
+          ]
         }
       ],
       "escalation_policy": {
@@ -91,7 +132,10 @@
           "operator": "semantic",
           "value": "All data processed under the agreement remains the property of Zycus (or its customer, where applicable).",
           "unit": null,
-          "description": "Verify data ownership remains with Zycus or its applicable customer."
+          "description": "Verify data ownership remains with Zycus or its applicable customer.",
+          "semantic_role": "semantic_clause",
+          "applicable_obligation_types": ["DATA_OWNERSHIP", "DATA_USAGE_RIGHTS"],
+          "disallowed_obligation_types": []
         }
       ],
       "escalation_policy": {
@@ -114,7 +158,10 @@
           "operator": "semantic",
           "value": "Indemnification must be mutual, not one-sided.",
           "unit": null,
-          "description": "Verify indemnification obligations are mutual rather than one-sided."
+          "description": "Verify indemnification obligations are mutual rather than one-sided.",
+          "semantic_role": "semantic_clause",
+          "applicable_obligation_types": ["INDEMNIFICATION_OBLIGATION"],
+          "disallowed_obligation_types": []
         }
       ],
       "escalation_policy": {
@@ -137,7 +184,18 @@
           "operator": "gte",
           "value": 30,
           "unit": "days",
-          "description": "Minimum payment term length (Net days)."
+          "description": "Minimum payment term length (Net days).",
+          "semantic_role": "payment_due",
+          "applicable_obligation_types": ["PAYMENT_DUE_PERIOD"],
+          "disallowed_obligation_types": [
+            "INITIAL_CONTRACT_TERM",
+            "RENEWAL_TERM_DURATION",
+            "NON_RENEWAL_NOTICE_PERIOD",
+            "TERMINATION_FOR_CONVENIENCE_NOTICE",
+            "TERMINATION_FOR_CAUSE_NOTICE",
+            "LATE_PAYMENT_INTEREST",
+            "CONFIDENTIALITY_PERIOD"
+          ]
         }
       ],
       "escalation_policy": {
@@ -160,7 +218,10 @@
           "operator": "semantic",
           "value": "Governing law/jurisdiction should be a mutually neutral or Zycus-favorable jurisdiction, not automatically the counterparty's home jurisdiction.",
           "unit": null,
-          "description": "Verify governing law/jurisdiction is mutually neutral or Zycus-favorable and not automatically the counterparty's home jurisdiction."
+          "description": "Verify governing law/jurisdiction is mutually neutral or Zycus-favorable and not automatically the counterparty's home jurisdiction.",
+          "semantic_role": "semantic_clause",
+          "applicable_obligation_types": ["GOVERNING_LAW", "JURISDICTION"],
+          "disallowed_obligation_types": []
         }
       ],
       "escalation_policy": {

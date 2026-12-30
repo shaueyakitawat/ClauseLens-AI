@@ -8,12 +8,15 @@ import {
   FlaskConical,
   ListFilter,
   Loader2,
+  Network,
   PanelRightOpen,
+  RotateCcw,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
 import { AgentActivityPanel } from '@/components/agent/AgentActivityPanel';
+import { ContractIntelligence } from '@/components/intelligence/ContractIntelligence';
 import { PolicySimulatorDrawer } from '@/components/playbook/PolicySimulatorDrawer';
 import { DocumentViewer, type DocumentViewMode } from '@/components/review/DocumentViewer';
 import { ExportMenu } from '@/components/review/ExportMenu';
@@ -21,6 +24,7 @@ import { FindingInspector } from '@/components/review/FindingInspector';
 import { FindingsNavigator } from '@/components/review/FindingsNavigator';
 import { ProcessingView } from '@/components/review/ProcessingView';
 import {
+  createReview,
   extractApiErrorInfo,
   fetchReview,
   fetchReviewPreview,
@@ -61,7 +65,9 @@ export function ReviewWorkspacePage({
 
   const [selectedFindingId, setSelectedFindingId] = useState<string | null>(null);
   const [jumpToken, setJumpToken] = useState(0);
-  const [workspaceTab, setWorkspaceTab] = useState<'review' | 'revised' | 'activity'>('review');
+  const [workspaceTab, setWorkspaceTab] = useState<
+    'review' | 'intelligence' | 'revised' | 'activity'
+  >('review');
   const [docMode, setDocMode] = useState<DocumentViewMode>('original');
 
   const [activityOpen, setActivityOpen] = useState(false);
@@ -71,6 +77,7 @@ export function ReviewWorkspacePage({
 
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [retryingReview, setRetryingReview] = useState(false);
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   const pollTimerRef = useRef<number | null>(null);
@@ -234,6 +241,14 @@ export function ReviewWorkspacePage({
     }
   };
 
+  const handleSelectFindingFromIntelligence = (id: string) => {
+    setSelectedFindingId(id);
+    setActionError(null);
+    setWorkspaceTab('review');
+    setDocMode('original');
+    setJumpToken((t) => t + 1);
+  };
+
   const handleStepFinding = (delta: number) => {
     if (!review || review.findings.length === 0) return;
     const idx = review.findings.findIndex((f) => f.id === selectedFindingId);
@@ -263,6 +278,28 @@ export function ReviewWorkspacePage({
       return false;
     } finally {
       setActionBusy(false);
+    }
+  };
+
+  // User-initiated, bounded fresh-review retry preserving the existing partial review.
+  const handleRetryAsNewReview = async () => {
+    if (!review || retryingReview) return;
+    if (!review.original_text || !review.original_text.trim()) {
+      navigate('/');
+      return;
+    }
+    setRetryingReview(true);
+    try {
+      const accepted = await createReview({
+        contract_text: review.original_text,
+        playbook: review.playbook_snapshot || undefined,
+      });
+      navigate(`/review/${accepted.review_id}`);
+    } catch (err) {
+      const info = extractApiErrorInfo(err);
+      showToast('err', `Could not start retry review: ${info.message}`);
+    } finally {
+      setRetryingReview(false);
     }
   };
 
@@ -408,6 +445,7 @@ export function ReviewWorkspacePage({
             <div className="inline-flex rounded-[6px] border border-border bg-background p-0.5">
               {([
                 { id: 'review', label: 'Review' },
+                { id: 'intelligence', label: 'Intelligence', icon: true },
                 { id: 'revised', label: 'Revised document' },
                 { id: 'activity', label: 'Activity' },
               ] as const).map((t) => (
@@ -419,12 +457,13 @@ export function ReviewWorkspacePage({
                     if (t.id === 'review' && docMode === 'revised') setDocMode('original');
                   }}
                   className={cn(
-                    'rounded-[4px] px-2 py-0.5 text-[11.5px] font-medium transition-colors',
+                    'inline-flex items-center gap-1 rounded-[4px] px-2 py-0.5 text-[11.5px] font-medium transition-colors',
                     workspaceTab === t.id
                       ? 'bg-surface text-foreground shadow-sm'
                       : 'text-text-secondary hover:text-foreground',
                   )}
                 >
+                  {'icon' in t && t.icon ? <Network className="h-3 w-3" /> : null}
                   {t.label}
                 </button>
               ))}
@@ -432,26 +471,70 @@ export function ReviewWorkspacePage({
           </div>
         </div>
 
-        {/* Partial / incomplete coverage warning */}
+        {/* Partial / incomplete review banner */}
         {(review.status === 'PARTIAL' ||
           (review.policy_coverage &&
             (review.policy_coverage.unevaluated_rules.length > 0 ||
-              review.policy_coverage.partially_evaluated_rules.length > 0))) && (
-          <div className="mt-2 flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-1.5 text-[12px] text-[#92400E]">
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-            <span>
-              One or more policies have not been fully evaluated (
-              {[
-                ...(review.policy_coverage?.partially_evaluated_rules || []),
-                ...(review.policy_coverage?.unevaluated_rules || []),
-              ].join(', ') || 'see coverage panel'}
-              ). Incomplete rules are never counted as compliant.
-            </span>
-          </div>
-        )}
+              review.policy_coverage.partially_evaluated_rules.length > 0))) && (() => {
+          const incompleteRuleIds = [
+            ...(review.policy_coverage?.partially_evaluated_rules || []),
+            ...(review.policy_coverage?.unevaluated_rules || []),
+          ];
+          const verifiedFindingsCount = review.findings.filter(
+            (f) => f.finding_status !== 'INCOMPLETE',
+          ).length;
+          return (
+            <div className="mt-2 flex flex-wrap items-start justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-[#92400E]">
+              <div className="flex items-start gap-2 min-w-0">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <div className="space-y-0.5">
+                  <p className="font-medium">
+                    Partial review available. Some AI analysis could not be completed. Verified findings have been preserved.
+                  </p>
+                  <p className="text-[11.5px] text-[#92400E]/90">
+                    Completed checks:{' '}
+                    <strong className="font-mono">
+                      {review.summary.fully_evaluated_rules}/{review.summary.total_active_rules}
+                    </strong>
+                    {' · '}
+                    Verified findings:{' '}
+                    <strong className="font-mono">{verifiedFindingsCount}</strong>
+                    {' · '}
+                    Incomplete policies:{' '}
+                    <strong className="font-mono">
+                      {incompleteRuleIds.length > 0 ? incompleteRuleIds.join(', ') : 'none'}
+                    </strong>
+                    {review.failed_stage ? (
+                      <>
+                        {' · '}
+                        Failed stage:{' '}
+                        <strong className="font-mono">{review.failed_stage}</strong>
+                      </>
+                    ) : null}
+                  </p>
+                  {review.processing_errors.length > 0 && (
+                    <p className="font-mono text-[11px] text-[#92400E]/80 truncate max-w-[780px]">
+                      {review.processing_errors[review.processing_errors.length - 1]}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <Button
+                variant="secondary"
+                size="xs"
+                disabled={retryingReview}
+                onClick={() => void handleRetryAsNewReview()}
+                className="shrink-0 border-amber-300 bg-white text-[#92400E] hover:bg-amber-100"
+              >
+                <RotateCcw className={cn('h-3 w-3', retryingReview && 'animate-spin')} />
+                {retryingReview ? 'Starting...' : 'Retry as new review'}
+              </Button>
+            </div>
+          );
+        })()}
 
         {/* Mobile panel triggers */}
-        {workspaceTab !== 'activity' && (
+        {workspaceTab !== 'activity' && workspaceTab !== 'intelligence' && (
           <div className="mt-2 flex items-center gap-2 lg:hidden">
             <Button variant="secondary" size="xs" onClick={() => setMobileNavOpen(true)}>
               <ListFilter className="h-3.5 w-3.5" />
@@ -466,7 +549,13 @@ export function ReviewWorkspacePage({
       </div>
 
       {/* Main Content Area */}
-      {workspaceTab === 'activity' ? (
+      {workspaceTab === 'intelligence' ? (
+        <ContractIntelligence
+          review={review}
+          preview={preview}
+          onSelectFinding={handleSelectFindingFromIntelligence}
+        />
+      ) : workspaceTab === 'activity' ? (
         <div className="flex-1 overflow-y-auto pane-scroll bg-background">
           <div className="mx-auto max-w-4xl">
             <div className="mt-4 rounded-lg border border-border bg-surface shadow-sm">

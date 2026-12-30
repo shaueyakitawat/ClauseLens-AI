@@ -7,13 +7,18 @@ from typing import Dict, List, Optional, Set, Tuple
 import uuid
 
 from app.agents.clause_extractor import extract_contract_facts
-from app.agents.orchestrator import run_orchestration_session
+from app.agents.orchestrator import OrchestrationArtifacts, run_orchestration_session
 from app.agents.semantic_reviewer import (
     generate_semantic_findings,
     recover_omitted_policies,
 )
 from app.config import Settings, get_settings
-from app.models.contract import ContractClause, ContractDocument, SourceType
+from app.models.contract import (
+    ContractClause,
+    ContractDocument,
+    ContractExtraction,
+    SourceType,
+)
 from app.models.execution import ExecutionSource, ExecutionStatus
 from app.models.finding import (
     DecisionCategory,
@@ -228,24 +233,35 @@ def _match_numeric_eval(
     cid = (finding.constraint_id or "").upper()
     oid = finding.obligation_id
 
-    for ev in numeric_evals:
-        if (ev.get("rule_id") or "").upper() != rid:
-            continue
-        if ev.get("comparison_result") in ("NO_RULE", "NO_CONSTRAINT"):
-            continue
-        if cid and (ev.get("constraint_id") or "").upper() != cid:
-            continue
-        if oid and ev.get("obligation_id") == oid:
-            return ev
-    if cid:
-        for ev in numeric_evals:
-            if (
-                (ev.get("rule_id") or "").upper() == rid
-                and (ev.get("constraint_id") or "").upper() == cid
-                and ev.get("comparison_result") not in ("NO_RULE", "NO_CONSTRAINT")
-            ):
-                return ev
-    return None
+    def _priority(ev: Dict) -> int:
+        res = ev.get("comparison_result")
+        if res in ("PASS", "FAIL", "CONFLICT") and ev.get("mapping_corrected"):
+            return 0
+        if res in ("PASS", "FAIL", "CONFLICT"):
+            return 1
+        if res in ("MISSING_VALUE", "INCOMPATIBLE_UNIT", "INCOMPATIBLE_SCOPE"):
+            return 2
+        if res == "OBLIGATION_MISMATCH":
+            return 3
+        return 4
+
+    candidates = [
+        ev for ev in numeric_evals
+        if (ev.get("rule_id") or "").upper() == rid
+        and ev.get("comparison_result") not in ("NO_RULE", "NO_CONSTRAINT")
+        and (not cid or (ev.get("constraint_id") or "").upper() == cid)
+    ]
+    if not candidates:
+        return None
+
+    # First prefer exact obligation_id match among non-mismatch results.
+    exact = [ev for ev in candidates if oid and ev.get("obligation_id") == oid]
+    if exact:
+        exact.sort(key=_priority)
+        return exact[0]
+
+    candidates.sort(key=_priority)
+    return candidates[0]
 
 
 def prepare_review_session(
@@ -316,6 +332,130 @@ def prepare_review_session(
     return review, document, playbook
 
 
+def _build_deterministic_fallback_findings(
+    *,
+    playbook: Playbook,
+    extraction: ContractExtraction,
+    partial_artifacts: OrchestrationArtifacts,
+    clauses: List[ContractClause],
+    failed_stage: str,
+    safe_error: str,
+) -> Tuple[List[Finding], List[Dict], int]:
+    """Build honest backend-derived fallback findings when Gemini fails mid-pipeline.
+
+    - Preserves verified extracted obligations and actual deterministic numeric evaluations.
+    - Labels deterministic findings explicitly as `DETERMINISTIC_FALLBACK`.
+    - Marks unavailable semantic evaluations strictly as `INCOMPLETE` (never compliant).
+    - Never fabricates replacement language.
+    - Enforces existing mandatory escalation rules via `apply_uncertainty_gates`.
+    Returns: (findings, reconciliation_rows, verified_deterministic_count)
+    """
+    raw_reconciled, rec_rows = reconcile_policy_outcomes(
+        playbook=playbook,
+        extraction=extraction,
+        findings=[],
+        numeric_evaluations=list(partial_artifacts.numeric_evaluations),
+        not_applicable_rule_ids=set(),
+        clauses=clauses,
+        processing_failed=False,
+    )
+    rules_by_id: Dict[str, PlaybookRule] = {r.id.upper(): r for r in playbook.rules}
+    obs_by_id = {o.obligation_id: o for c in extraction.clauses for o in c.obligations}
+
+    final_findings: List[Finding] = []
+    verified_count = 0
+    for f in raw_reconciled:
+        rule = rules_by_id.get((f.rule_id or "").upper())
+        ob = obs_by_id.get(f.obligation_id or "")
+        # Never fabricate replacement text during partial/fallback mode.
+        f.suggested_replacement = None
+        f.original_ai_replacement = None
+        f.replacement_target = None
+        f.replacement_verified = False
+        f.replacement_validation_status = ReplacementValidationStatus.NOT_AVAILABLE
+
+        num_eval = f.numeric_evaluation or _match_numeric_eval(f, partial_artifacts.numeric_evaluations)
+        comp = num_eval.get("comparison_result") if num_eval else None
+        is_verified_deterministic = bool(
+            num_eval is not None
+            and comp in {"PASS", "FAIL", "CONFLICT", "MISSING_VALUE", "INCOMPATIBLE_UNIT", "INCOMPATIBLE_SCOPE"}
+            and (
+                bool(f.evidence_verified)
+                or comp == "MISSING_VALUE"
+                or (ob is not None and ob.evidence_verified)
+            )
+        )
+
+        if is_verified_deterministic and num_eval is not None:
+            f.numeric_evaluation = num_eval
+            f.conclusion_source = "DETERMINISTIC_FALLBACK"
+            has_conflict = bool(ob and ob.numeric_conflict) or comp == "CONFLICT"
+            missing_val = comp == "MISSING_VALUE"
+            incompat_unit = comp in {"INCOMPATIBLE_UNIT", "INCOMPATIBLE_SCOPE"}
+            unresolved_party = bool(
+                any(vr.check_name == "party_scope_validation" and not vr.passed for vr in f.validation_results)
+                or (f.finding_status == FindingStatus.HUMAN_REVIEW and f.numeric_outcome == "PASS")
+            )
+            if comp == "FAIL":
+                f.finding_status = FindingStatus.DEVIATION
+                f.title = f"{f.category}: Policy Deviation (Deterministic Fallback)"
+                f.explanation = (
+                    f"{num_eval.get('explanation', '')} "
+                    f"Preserved from verified deterministic evaluation after AI failure at stage {failed_stage}. "
+                    "No AI replacement language was generated."
+                ).strip()
+            elif comp == "PASS":
+                if unresolved_party:
+                    f.finding_status = FindingStatus.HUMAN_REVIEW
+                    f.title = f"{f.category}: Numeric Check Passed — Scope Review Required (Fallback)"
+                else:
+                    f.finding_status = FindingStatus.COMPLIANT
+                    f.title = f"{f.category}: Numeric Check Passed (Deterministic Fallback)"
+            elif comp == "MISSING_VALUE":
+                f.finding_status = FindingStatus.MISSING_CLAUSE if not f.source_quote else FindingStatus.HUMAN_REVIEW
+                f.title = f"{f.category}: Missing Required Value (Deterministic Fallback)"
+            else:
+                f.finding_status = FindingStatus.HUMAN_REVIEW
+                f.title = f"{f.category}: Ambiguous Check Requires Review (Deterministic Fallback)"
+
+            f = apply_uncertainty_gates(
+                f,
+                rule=rule,
+                has_numeric_conflict=has_conflict,
+                missing_critical_value=missing_val,
+                incompatible_units=incompat_unit,
+                unresolved_parties=unresolved_party,
+            )
+            verified_count += 1
+        else:
+            # Semantic or unverified evaluation could not finish -> mark INCOMPLETE (never compliant!).
+            f.finding_status = FindingStatus.INCOMPLETE
+            f.semantic_outcome = "INCOMPLETE"
+            f.conclusion_source = "DETERMINISTIC_FALLBACK_INCOMPLETE"
+            f.severity = Severity.MEDIUM
+            f.title = f"{f.category}: Incomplete — AI Analysis Unavailable"
+            f.explanation = (
+                f"AI semantic evaluation did not finish (failed at {failed_stage}: {safe_error}). "
+                "This rule has NOT been marked compliant; manual review or retry is required."
+            )
+            f = apply_uncertainty_gates(f, rule=rule, processing_failed=True)
+
+        final_findings.append(f)
+
+    # Keep reconciliation rows synchronized with updated fallback statuses/sources.
+    by_fid = {f.id: f for f in final_findings}
+    for row in rec_rows:
+        fids = row.get("finding_ids") or []
+        if fids and fids[0] in by_fid:
+            ff = by_fid[fids[0]]
+            row["evaluation_state"] = (
+                ff.semantic_outcome or ff.numeric_outcome or ff.finding_status.value
+            )
+            row["conclusion_source"] = ff.conclusion_source
+
+    return final_findings, rec_rows, verified_count
+
+
 async def execute_review_pipeline(
     *,
     review_id: str,
@@ -335,6 +475,10 @@ async def execute_review_pipeline(
     review = session_store.get_review(review_id)
     if review is None:
         raise RuntimeError(f"Review '{review_id}' missing from session store.")
+
+    extraction: Optional[ContractExtraction] = None
+    partial_artifacts = OrchestrationArtifacts()
+    current_stage = "DOCUMENT_PARSING"
 
     def _persist(stage: str, status: Optional[ReviewStatus] = None) -> None:
         review.current_stage = stage
@@ -387,6 +531,7 @@ async def execute_review_pipeline(
                 "warning_count": len(parsed.extraction_warnings),
             },
         )
+        current_stage = "CLAUSE_EXTRACTION"
         _persist("CLAUSE_EXTRACTION")
 
         if not llm.is_configured():
@@ -403,6 +548,7 @@ async def execute_review_pipeline(
                 error_message=err_msg,
             )
             review.processing_errors.append(err_msg)
+            review.failed_stage = "PROVIDER_CONFIGURATION"
             coverage = check_policy_coverage(playbook)
             review.policy_coverage = coverage
             review.rule_coverage = coverage.items
@@ -423,9 +569,10 @@ async def execute_review_pipeline(
             trace=trace,
         )
         review.extraction = extraction
+        current_stage = "TOOL_ORCHESTRATION"
         _persist("TOOL_ORCHESTRATION")
 
-        # Step 3: Native Gemini function-calling orchestration.
+        # Step 3: Native Gemini function-calling orchestration (writes progressively into partial_artifacts).
         artifacts = await run_orchestration_session(
             original_text=parsed.extracted_text,
             extraction=extraction,
@@ -433,7 +580,9 @@ async def execute_review_pipeline(
             llm_service=llm,
             trace=trace,
             max_rounds=4,
+            artifacts_out=partial_artifacts,
         )
+        current_stage = "SEMANTIC_REVIEW"
         _persist("SEMANTIC_REVIEW")
 
         # Step 4: Semantic review & initial batched replacement generation.
@@ -591,6 +740,7 @@ async def execute_review_pipeline(
                         "MISSING_VALUE": "MISSING_REQUIRED_INFORMATION",
                         "INCOMPATIBLE_UNIT": "AMBIGUOUS",
                         "INCOMPATIBLE_SCOPE": "AMBIGUOUS",
+                        "OBLIGATION_MISMATCH": "AMBIGUOUS",
                         "SEMANTIC_REVIEW_REQUIRED": "AMBIGUOUS",
                     }.get(comp, "INCOMPLETE")
                 if num_eval.get("actual_value") is not None:
@@ -604,11 +754,27 @@ async def execute_review_pipeline(
                 if num_eval.get("operator") is not None:
                     finding.expected_values["operator"] = num_eval.get("operator")
 
+                if num_eval.get("mapping_corrected"):
+                    # Do NOT permanently escalate when verified deterministic recovery succeeded!
+                    finding.validation_results.append(
+                        ValidationCheckResult(
+                            check_name="obligation_mapping_recovery",
+                            passed=True,
+                            message=num_eval.get("correction_note")
+                            or (
+                                f"Recovered compatible obligation "
+                                f"'{num_eval.get('obligation_id')}' after rejecting "
+                                f"'{num_eval.get('original_requested_obligation_id')}'."
+                            ),
+                            details=num_eval.get("rejected_mapping"),
+                        )
+                    )
+
                 if comp == "CONFLICT":
                     has_conflict = True
                 elif comp == "MISSING_VALUE":
                     missing_val = True
-                elif comp in ("INCOMPATIBLE_UNIT", "INCOMPATIBLE_SCOPE"):
+                elif comp in ("INCOMPATIBLE_UNIT", "INCOMPATIBLE_SCOPE", "OBLIGATION_MISMATCH"):
                     incompat_unit = True
                 elif comp == "PASS" and finding.finding_status == FindingStatus.DEVIATION:
                     contradicts_det = True
@@ -763,9 +929,58 @@ async def execute_review_pipeline(
 
     except LLMServiceError as err:
         safe_msg = f"[{err.code.value}] {err.message}"
-        logger.warning("Review %s stopped on LLM error: %s", review_id, safe_msg)
+        logger.warning("Review %s stopped at %s on LLM error: %s", review_id, current_stage, safe_msg)
+        trace.finalize_open_events(
+            status=ExecutionStatus.FAILED,
+            error_message=safe_msg,
+        )
         review.processing_errors.append(safe_msg)
-        coverage = check_policy_coverage(playbook, findings=review.findings)
+        review.failed_stage = current_stage
+
+        verified_det_count = 0
+        if extraction is not None and not review.findings:
+            fb_evt = trace.start_event(
+                "graceful_degradation_fallback",
+                tool_name="reconciliation_service",
+                execution_source=ExecutionSource.FALLBACK,
+                safe_input_summary={
+                    "failed_stage": current_stage,
+                    "error_code": err.code.value,
+                    "preserved_obligations": sum(len(c.obligations) for c in extraction.clauses),
+                    "preserved_numeric_evals": len(partial_artifacts.numeric_evaluations),
+                },
+            )
+            fb_findings, fb_rows, verified_det_count = _build_deterministic_fallback_findings(
+                playbook=playbook,
+                extraction=extraction,
+                partial_artifacts=partial_artifacts,
+                clauses=review.clauses,
+                failed_stage=current_stage,
+                safe_error=safe_msg,
+            )
+            review.findings = fb_findings
+            review.constraint_reconciliation = fb_rows
+            # Never auto-apply edits from incomplete analysis.
+            review.proposed_edits = []
+            review.edit_conflicts = []
+            review.revised_text = review.original_text
+            trace.complete_event(
+                fb_evt,
+                status=ExecutionStatus.SUCCESS,
+                safe_output_summary={
+                    "verified_deterministic_findings": verified_det_count,
+                    "incomplete_findings": sum(
+                        1 for f in fb_findings if f.finding_status == FindingStatus.INCOMPLETE
+                    ),
+                    "total_findings": len(fb_findings),
+                },
+            )
+
+        coverage = check_policy_coverage(
+            playbook,
+            findings=review.findings,
+            evaluated_constraints_map=partial_artifacts.evaluated_constraints_map,
+        )
         review.policy_coverage = coverage
         review.rule_coverage = coverage.items
         review.summary = compute_review_summary(
@@ -775,15 +990,44 @@ async def execute_review_pipeline(
             total_duration_ms=(time.perf_counter() - start_perf) * 1000,
         )
         review.completed_at = _utc_now()
-        status = ReviewStatus.PARTIAL if review.findings else ReviewStatus.FAILED
+        has_meaningful = verified_det_count > 0 or any(
+            f.finding_status != FindingStatus.INCOMPLETE for f in review.findings
+        )
+        status = ReviewStatus.PARTIAL if has_meaningful else ReviewStatus.FAILED
         _persist(status.value, status)
         return review
 
     except Exception as exc:
         safe_msg = f"[PIPELINE_ERROR] Unexpected error during contract review ({type(exc).__name__})."
-        logger.exception("Unexpected review failure for %s", review_id)
+        logger.exception("Unexpected review failure for %s at stage %s", review_id, current_stage)
+        trace.finalize_open_events(
+            status=ExecutionStatus.FAILED,
+            error_message=safe_msg,
+        )
         review.processing_errors.append(safe_msg)
-        coverage = check_policy_coverage(playbook, findings=review.findings)
+        review.failed_stage = current_stage
+
+        verified_det_count = 0
+        if extraction is not None and not review.findings:
+            fb_findings, fb_rows, verified_det_count = _build_deterministic_fallback_findings(
+                playbook=playbook,
+                extraction=extraction,
+                partial_artifacts=partial_artifacts,
+                clauses=review.clauses,
+                failed_stage=current_stage,
+                safe_error=safe_msg,
+            )
+            review.findings = fb_findings
+            review.constraint_reconciliation = fb_rows
+            review.proposed_edits = []
+            review.edit_conflicts = []
+            review.revised_text = review.original_text
+
+        coverage = check_policy_coverage(
+            playbook,
+            findings=review.findings,
+            evaluated_constraints_map=partial_artifacts.evaluated_constraints_map,
+        )
         review.policy_coverage = coverage
         review.rule_coverage = coverage.items
         review.summary = compute_review_summary(
@@ -793,6 +1037,17 @@ async def execute_review_pipeline(
             total_duration_ms=(time.perf_counter() - start_perf) * 1000,
         )
         review.completed_at = _utc_now()
-        status = ReviewStatus.PARTIAL if review.findings else ReviewStatus.FAILED
+        has_meaningful = verified_det_count > 0 or any(
+            f.finding_status != FindingStatus.INCOMPLETE for f in review.findings
+        )
+        status = ReviewStatus.PARTIAL if has_meaningful else ReviewStatus.FAILED
         _persist(status.value, status)
         return review
+    finally:
+        # Defense-in-depth: guarantee zero RUNNING/PENDING trace events remain.
+        if trace.finalize_open_events(
+            status=ExecutionStatus.FAILED,
+            error_message=f"Execution ended unexpectedly at stage {current_stage}.",
+        ):
+            review.execution_trace = trace.get_events()
+            session_store.save_review(review)

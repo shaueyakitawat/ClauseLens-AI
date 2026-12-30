@@ -6,10 +6,25 @@
 backend\.venv\Scripts\python.exe -m pytest backend\tests -q --rootdir=backend
 ```
 
-**Latest Result:** `59 passed, 0 failed, 2 warnings` (5.60s) — includes:
+**Latest Result:** `76 passed, 0 failed, 2 warnings` (2.45s) — includes:
 - Phase 1–3 tests: `42` passed
 - Escalation triage tests (`test_escalation_triage.py`): `8` passed
 - Coverage reconciliation & recovery reliability tests (`test_coverage_reliability.py`): `9` passed
+- Semantic obligation mapping, tool validation & quote verification tests (`test_obligation_mapping.py`, Cases A–J + word/digit & qualifier checks): `12` passed
+- Offline resilience, trace cleanup, error normalization & graceful degradation tests (`test_resilience.py`): `5` passed
+
+## Latest Live Verification (`rev-2c12d3ae213d`)
+
+- **Status:** `COMPLETED` (`57.25 s`, `gemini-2.5-flash`, `6` API requests, `4` tool executions, `47,125` tokens, `0` errors, `0` stuck `RUNNING` events)
+- **Coverage:** `7/7` evaluated (`0` partial, `0` unevaluated, `0` incomplete)
+- **Summary:** `9` findings — `AUTO_SUGGEST=2` (`R002_C1`, `R003_C1`), `MANDATORY_ESCALATION=1` (`R006_C1` only), `REQUEST_CLARIFICATION=1` (`R007_C1`), `HUMAN_REVIEW=5` (`R001_C1` numeric `PASS` w/ scope review, `R003_C2`, `R004_C1`, `R005_C1`, advisory `F009`)
+- **Numeric comparisons:** `R001_C1→O007` (`3 months <= 12 months` `PASS`), `R002_C1→O004` (`7 days >= 30 days` `FAIL`), `R003_C1→O003` (`10 days >= 30 days` `FAIL`), `R006_C1→O005` (`15 days >= 30 days` `FAIL`)
+
+## Prior Partial Live Run (`rev-d9b7040fbcd6`)
+
+- **Extraction:** `14/14` obligations extracted with `14/14` verbatim verified quotes and `0` numeric conflicts (`O001` `INITIAL_CONTRACT_TERM=12 months`, `O002` `RENEWAL_TERM_DURATION=12 months`, `O003` `NON_RENEWAL_NOTICE_PERIOD=10 days`, `O004` `TERMINATION_FOR_CONVENIENCE_NOTICE=7 days`, `O005` `PAYMENT_DUE_PERIOD=15 days`, `O006` `LATE_PAYMENT_INTEREST=2 percent`, `O007` `LIABILITY_CAP_FEE_PERIOD=3 months`).
+- **Round-1 Tool Call (`evaluate_numeric_constraints`):** `R001→O007` (`PASS`), `R002→O004` (`FAIL`), `R003→O003` (`R003_C1`: `FAIL`, `R003_C2`: `MISSING_VALUE`), `R006→O005` (`FAIL`) — `corrected_count=0`, `rejected_mapping_count=0`.
+- **Final status:** `FAILED` (`75.79 s`) due to a transient Gemini `HTTP 503` (`NETWORK_FAILURE`) after 2 retries on the post-tool synthesis request; zero fabricated findings produced. (Not retried to avoid extra API calls.)
 
 ## Frontend Build Verification
 
@@ -46,3 +61,20 @@ Tested against live Vite (`http://127.0.0.1:5173`) + FastAPI w/ SQLite (`http://
 - `06_agent_activity.png`
 - `07_policy_simulator.png`
 - `08_expired_state.png`
+- `09_mandatory_escalation_payment.png`
+- `10_contract_intelligence.png`
+- `11_contract_risk_map.png`
+
+## Contract Intelligence Workspace Verification (`rev-2c12d3ae213d`)
+
+- **Pure TS unit tests (`intelligenceMetrics.ts` via Node + esbuild):** `ALL_INTELLIGENCE_METRICS_TESTS_PASSED=true` (zero denominators → `N/A`, accepted ≠ resolved, missing/unlocated section grouping, filters, newly introduced terms, unverified replacements, unresolved questions, deterministic top-3 priorities).
+- **Frontend typecheck & build:** `tsc --noEmit` and `tsc -b && vite build` passed (`exit 0`, `1688` modules, `4.26s`).
+- **Backend pytest:** `76 passed, 0 failed` (`6.19s`).
+- **Playwright Chromium verification (zero extra Gemini calls):**
+  - `API_CALLS_ON_INTELLIGENCE_TAB`: `0` (reuses existing `ReviewWorkspacePage` state).
+  - `SCORECARD_METRICS_MATCH`: `True` (`7/7` `100%`, `8/8` `100%`, `4/7` `57%`, `7` unresolved; `"0 amendments accepted. 0 independently verified resolutions. 9 decisions remain pending."`).
+  - `GRAPH_NODES=20` (`6` sections, `9` findings, `5` decisions), `GRAPH_PATHS=18`.
+  - Horizontal overflow: `False` at `1366x768`, `1440x900`, and `1920x1080`.
+  - Filters: `Critical & high` (`8` paths), `Advisory` (`2` paths), `Accepted` (empty state), `Reset view` (`18` paths).
+  - Clicking `F002` navigated back to `Review` and selected `Insufficient Notice Period for Termination for Convenience`.
+  - Console errors: `0`; Page errors: `0`; Unexpected POST requests: `0`.

@@ -29,6 +29,9 @@ def _serialize_rule(rule: PlaybookRule) -> Dict[str, Any]:
                 "value": c.value,
                 "unit": c.unit,
                 "description": c.description,
+                "semantic_role": c.semantic_role,
+                "applicable_obligation_types": list(c.applicable_obligation_types),
+                "disallowed_obligation_types": list(c.disallowed_obligation_types),
             }
             for idx, c in enumerate(rule.constraints)
         ],

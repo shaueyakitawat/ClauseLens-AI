@@ -66,6 +66,10 @@ class RuleConstraint(BaseModel):
     value: Union[int, float, bool, str, None] = None
     unit: Optional[str] = Field(default=None)
     description: Optional[str] = Field(default=None)
+    # Semantic applicability metadata (configuration-driven, optional for backward compatibility).
+    applicable_obligation_types: List[str] = Field(default_factory=list)
+    disallowed_obligation_types: List[str] = Field(default_factory=list)
+    semantic_role: Optional[str] = Field(default=None)
 
 
 class EscalationPolicy(BaseModel):

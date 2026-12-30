@@ -413,6 +413,7 @@ export interface ReviewResult {
   playbook_version: string;
   status: ReviewStatus;
   current_stage?: string | null;
+  failed_stage?: string | null;
   contract_metadata: Record<string, unknown>;
   playbook_snapshot?: Playbook | null;
   clauses: ContractClause[];

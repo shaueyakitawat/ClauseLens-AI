@@ -94,7 +94,8 @@ class ExtractedObligation(BaseModel):
     obligation_id: str
     clause_id: str
     category: str
-    obligation_type: str = "general"
+    obligation_type: str = "UNKNOWN"
+    raw_obligation_type: Optional[str] = None
     subject_party: Optional[str] = None
     beneficiary_party: Optional[str] = None
     action: str

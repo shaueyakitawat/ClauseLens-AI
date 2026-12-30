@@ -1,8 +1,9 @@
 """Gemini native function-calling orchestrator with bounded rounds & strict allowlist."""
 
+import asyncio
 from dataclasses import dataclass, field
 import json
-from typing import Any, Dict, List, Set
+from typing import Any, Dict, List, Optional, Set
 
 from google.genai import types
 
@@ -10,7 +11,12 @@ from app.models.contract import ContractExtraction, ExtractedClause, ExtractedOb
 from app.models.execution import ExecutionSource, ExecutionStatus
 from app.models.playbook import Playbook
 from app.prompts.review import ORCHESTRATOR_PROMPT_VERSION, ORCHESTRATOR_SYSTEM_PROMPT
-from app.services.llm_service import GeminiService, LLMCallMetadata, ToolCallRecord
+from app.services.llm_service import (
+    GeminiService,
+    LLMCallMetadata,
+    LLMServiceError,
+    ToolCallRecord,
+)
 from app.services.trace_service import TraceService
 from app.tools.evidence_validator import get_clause_evidence
 from app.tools.playbook_lookup import lookup_playbook_rules
@@ -141,6 +147,7 @@ class OrchestrationArtifacts:
     fallback_tools_used: List[str] = field(default_factory=list)
     tool_records: List[ToolCallRecord] = field(default_factory=list)
     numeric_evaluations: List[Dict[str, Any]] = field(default_factory=list)
+    rejected_mappings: List[Dict[str, Any]] = field(default_factory=list)
     looked_up_rules: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     evaluated_constraints_map: Dict[str, List[str]] = field(default_factory=dict)
     evidence_snapshots: Dict[str, Any] = field(default_factory=dict)
@@ -162,10 +169,17 @@ def _summarize_tool_output(tool_name: str, result: Dict[str, Any]) -> Dict[str, 
             "summary": f"Retrieved {len(ids)} applicable playbook rule(s).",
         }
     if tool_name == "evaluate_numeric_constraints":
+        corrected = result.get("corrected_count", 0)
+        rejected = len(result.get("rejected_mappings", []))
         return {
             "evaluated_count": result.get("evaluated_count", 0),
+            "corrected_count": corrected,
+            "rejected_mapping_count": rejected,
             "summary_counts": result.get("summary_counts", {}),
-            "summary": f"Evaluated {result.get('evaluated_count', 0)} constraint comparison(s).",
+            "summary": (
+                f"Evaluated {result.get('evaluated_count', 0)} constraint comparison(s)"
+                f"{f' ({corrected} mapping(s) deterministically recovered)' if corrected else ''}."
+            ),
         }
     if tool_name == "get_clause_evidence":
         clauses_n = len(result.get("clauses", []))
@@ -199,14 +213,19 @@ async def run_orchestration_session(
     llm_service: GeminiService,
     trace: TraceService,
     max_rounds: int = 4,
+    artifacts_out: Optional[OrchestrationArtifacts] = None,
 ) -> OrchestrationArtifacts:
-    """Execute bounded native Gemini tool calling bound strictly to the active session."""
+    """Execute bounded native Gemini tool calling bound strictly to the active session.
+
+    If `artifacts_out` is supplied, verified intermediate tool results are written into
+    it progressively so callers can degrade gracefully if a later round fails.
+    """
     clauses_by_id: Dict[str, ExtractedClause] = {c.clause_id: c for c in extraction.clauses}
     obligations_by_id: Dict[str, ExtractedObligation] = {
         ob.obligation_id: ob for c in extraction.clauses for ob in c.obligations
     }
 
-    artifacts = OrchestrationArtifacts()
+    artifacts = artifacts_out if artifacts_out is not None else OrchestrationArtifacts()
 
     async def execute_tool(tool_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
         evt = trace.start_event(
@@ -231,6 +250,34 @@ async def run_orchestration_session(
             elif tool_name == "evaluate_numeric_constraints":
                 pairs = args.get("evaluations") or []
                 result = evaluate_numeric_constraints(playbook, obligations_by_id, pairs)
+                for rej in result.get("rejected_mappings", []):
+                    artifacts.rejected_mappings.append(rej)
+                    trace.record_event(
+                        (
+                            "obligation_mapping_recovery"
+                            if rej.get("recovered")
+                            else "obligation_mapping_rejected"
+                        ),
+                        tool_name="check_obligation_compatibility",
+                        execution_source=ExecutionSource.DETERMINISTIC_VALIDATOR,
+                        status=(
+                            ExecutionStatus.SUCCESS
+                            if rej.get("recovered")
+                            else ExecutionStatus.SKIPPED
+                        ),
+                        safe_input_summary={
+                            "rule_id": rej.get("rule_id"),
+                            "constraint_id": rej.get("constraint_id"),
+                            "rejected_obligation_id": rej.get("rejected_obligation_id"),
+                            "rejected_obligation_type": rej.get("rejected_obligation_type"),
+                        },
+                        safe_output_summary={
+                            "recovered": bool(rej.get("recovered")),
+                            "recovered_obligation_id": rej.get("recovered_obligation_id"),
+                            "candidate_obligation_ids": rej.get("candidate_obligation_ids", []),
+                            "mismatch_reason": rej.get("mismatch_reason"),
+                        },
+                    )
                 for item in result.get("results", []):
                     artifacts.numeric_evaluations.append(item)
                     rid = item.get("rule_id")
@@ -238,7 +285,8 @@ async def run_orchestration_session(
                     if (
                         rid
                         and cid
-                        and item.get("comparison_result") not in ("NO_RULE", "NO_CONSTRAINT")
+                        and item.get("comparison_result")
+                        not in ("NO_RULE", "NO_CONSTRAINT", "OBLIGATION_MISMATCH")
                     ):
                         bucket = artifacts.evaluated_constraints_map.setdefault(rid.upper(), [])
                         if cid not in bucket:
@@ -343,41 +391,91 @@ async def run_orchestration_session(
         },
     )
 
-    session = await llm_service.execute_tool_calling_session(
-        system_instruction=ORCHESTRATOR_SYSTEM_PROMPT,
-        user_prompt=user_prompt,
-        function_declarations=build_tool_declarations(),
-        allowed_tools=ALLOWED_TOOL_NAMES,
-        tool_executor=execute_tool,
-        max_rounds=max_rounds,
-        temperature=0.0,
-    )
+    session_completed = False
+    try:
+        session = await llm_service.execute_tool_calling_session(
+            system_instruction=ORCHESTRATOR_SYSTEM_PROMPT,
+            user_prompt=user_prompt,
+            function_declarations=build_tool_declarations(),
+            allowed_tools=ALLOWED_TOOL_NAMES,
+            tool_executor=execute_tool,
+            max_rounds=max_rounds,
+            temperature=0.0,
+        )
 
-    artifacts.synthesis_text = session.final_text
-    artifacts.tool_records = session.tool_calls
-    artifacts.rounds_executed = session.rounds_executed
-    artifacts.budget_exhausted = session.budget_exhausted
-    artifacts.usage = session.usage
+        artifacts.synthesis_text = session.final_text
+        artifacts.tool_records = session.tool_calls
+        artifacts.rounds_executed = session.rounds_executed
+        artifacts.budget_exhausted = session.budget_exhausted
+        artifacts.usage = session.usage
 
-    trace.add_usage(
-        model_name=session.usage.model_name,
-        input_tokens=session.usage.input_tokens,
-        output_tokens=session.usage.output_tokens,
-        total_tokens=session.usage.total_tokens,
-        api_requests=session.usage.api_request_count,
-    )
+        trace.add_usage(
+            model_name=session.usage.model_name,
+            input_tokens=session.usage.input_tokens,
+            output_tokens=session.usage.output_tokens,
+            total_tokens=session.usage.total_tokens,
+            api_requests=session.usage.api_request_count,
+        )
 
-    trace.complete_event(
-        session_evt,
-        status=ExecutionStatus.SUCCESS,
-        safe_output_summary={
-            "rounds_executed": session.rounds_executed,
-            "budget_exhausted": session.budget_exhausted,
-            "gemini_tool_calls": len(artifacts.gemini_requested_tools),
-            "tools_invoked": sorted(set(artifacts.gemini_requested_tools)),
-        },
-        retry_count=session.usage.retry_count,
-    )
+        trace.complete_event(
+            session_evt,
+            status=ExecutionStatus.SUCCESS,
+            safe_output_summary={
+                "rounds_executed": session.rounds_executed,
+                "budget_exhausted": session.budget_exhausted,
+                "gemini_tool_calls": len(artifacts.gemini_requested_tools),
+                "tools_invoked": sorted(set(artifacts.gemini_requested_tools)),
+            },
+            retry_count=session.usage.retry_count,
+        )
+        session_completed = True
+    except LLMServiceError as err:
+        trace.complete_event(
+            session_evt,
+            status=ExecutionStatus.FAILED,
+            safe_output_summary={
+                "partial_tool_calls_completed": len(artifacts.gemini_requested_tools),
+                "tools_invoked": sorted(set(artifacts.gemini_requested_tools)),
+                "numeric_evaluations_preserved": len(artifacts.numeric_evaluations),
+            },
+            error_message=f"[{err.code.value}] {err.message}",
+            retry_count=err.retry_count,
+        )
+        session_completed = True
+        raise
+    except asyncio.CancelledError:
+        trace.complete_event(
+            session_evt,
+            status=ExecutionStatus.FAILED,
+            safe_output_summary={
+                "partial_tool_calls_completed": len(artifacts.gemini_requested_tools),
+                "tools_invoked": sorted(set(artifacts.gemini_requested_tools)),
+                "numeric_evaluations_preserved": len(artifacts.numeric_evaluations),
+            },
+            error_message="Orchestration session was cancelled.",
+        )
+        session_completed = True
+        raise
+    except Exception as exc:
+        trace.complete_event(
+            session_evt,
+            status=ExecutionStatus.FAILED,
+            safe_output_summary={
+                "partial_tool_calls_completed": len(artifacts.gemini_requested_tools),
+                "tools_invoked": sorted(set(artifacts.gemini_requested_tools)),
+                "numeric_evaluations_preserved": len(artifacts.numeric_evaluations),
+            },
+            error_message=f"Orchestration failed ({type(exc).__name__}).",
+        )
+        session_completed = True
+        raise
+    finally:
+        if not session_completed:
+            trace.complete_event(
+                session_evt,
+                status=ExecutionStatus.FAILED,
+                error_message="Orchestration session exited without completion.",
+            )
 
     # Reliability check: if Gemini failed to look up active playbook rules, record explicitly as FALLBACK.
     if not artifacts.looked_up_rules:

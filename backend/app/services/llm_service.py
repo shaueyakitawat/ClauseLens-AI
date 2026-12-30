@@ -28,6 +28,7 @@ class LLMErrorCode(str, Enum):
     INVALID_CREDENTIALS = "INVALID_CREDENTIALS"
     UNSUPPORTED_MODEL = "UNSUPPORTED_MODEL"
     RATE_LIMIT = "RATE_LIMIT"
+    SERVICE_UNAVAILABLE = "SERVICE_UNAVAILABLE"
     TIMEOUT = "TIMEOUT"
     NETWORK_FAILURE = "NETWORK_FAILURE"
     EMPTY_RESPONSE = "EMPTY_RESPONSE"
@@ -39,6 +40,7 @@ class LLMErrorCode(str, Enum):
 
 RETRYABLE_ERROR_CODES = {
     LLMErrorCode.RATE_LIMIT,
+    LLMErrorCode.SERVICE_UNAVAILABLE,
     LLMErrorCode.TIMEOUT,
     LLMErrorCode.NETWORK_FAILURE,
 }
@@ -184,12 +186,18 @@ def _classify_exception(exc: Exception, secret: Optional[str]) -> LLMServiceErro
                 retryable=True,
                 status_code=429,
             )
-        if status_code in (500, 502, 503, 504):
+        if (
+            status_code in (500, 502, 503, 504)
+            or "service unavailable" in lower
+            or "overloaded" in lower
+            or "unavailable" in lower
+        ):
+            code_label = f" (HTTP {status_code})" if isinstance(status_code, int) else ""
             return LLMServiceError(
-                LLMErrorCode.NETWORK_FAILURE,
-                f"Gemini API temporary server error (HTTP {status_code}).",
+                LLMErrorCode.SERVICE_UNAVAILABLE,
+                f"Gemini service is temporarily unavailable{code_label}.",
                 retryable=True,
-                status_code=status_code,
+                status_code=status_code if isinstance(status_code, int) else 503,
             )
         return LLMServiceError(
             LLMErrorCode.PROVIDER_ERROR,

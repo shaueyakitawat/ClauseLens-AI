@@ -185,6 +185,7 @@ class ReviewResult(BaseModel):
     playbook_version: str = Field(..., min_length=1)
     status: ReviewStatus = Field(default=ReviewStatus.CREATED)
     current_stage: Optional[str] = Field(default="INITIALIZED")
+    failed_stage: Optional[str] = Field(default=None)
     contract_metadata: Dict[str, Any] = Field(default_factory=dict)
     playbook_snapshot: Optional[Playbook] = Field(default=None)
     clauses: List[ContractClause] = Field(default_factory=list)

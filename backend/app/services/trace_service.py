@@ -146,6 +146,35 @@ class TraceService:
             self._usage.api_request_count += api_requests
             self._usage.tool_execution_count += tool_executions
 
+    def finalize_open_events(
+        self,
+        *,
+        status: ExecutionStatus = ExecutionStatus.FAILED,
+        error_message: Optional[str] = None,
+        safe_output_summary: Optional[Dict[str, Any]] = None,
+    ) -> int:
+        """Transition any still-RUNNING/PENDING events to a terminal status.
+
+        Preserves every already-completed event untouched.
+        """
+        closed = 0
+        now = _utc_now()
+        with self._lock:
+            for event in self._events:
+                if event.status in (ExecutionStatus.RUNNING, ExecutionStatus.PENDING):
+                    duration_ms = round((now - event.started_at).total_seconds() * 1000, 2)
+                    event.completed_at = now
+                    event.duration_ms = max(0.0, duration_ms)
+                    event.status = status
+                    if safe_output_summary:
+                        merged = dict(event.safe_output_summary)
+                        merged.update(_sanitize_summary(safe_output_summary))
+                        event.safe_output_summary = merged
+                    if error_message and not event.error_message:
+                        event.error_message = error_message[:400]
+                    closed += 1
+        return closed
+
     def get_events(self) -> List[ExecutionEvent]:
         with self._lock:
             return [e.model_copy(deep=True) for e in self._events]
