@@ -185,11 +185,39 @@ def compute_review_summary(
 
 
 def refresh_review_metrics(review: ReviewResult) -> None:
-    """Recompute coverage and summary after human decisions or edits."""
+    """Recompute coverage and summary after human decisions or edits.
+
+    Preserves validated evaluation evidence (`not_applicable_rule_ids` and
+    `evaluated_constraints_map`) from the original review coverage so unrelated
+    human decisions never regress NOT_APPLICABLE or evaluated rules to UNEVALUATED.
+    Genuinely incomplete evaluations are never promoted to complete.
+    """
     if review.playbook_snapshot is not None:
+        existing_cov = review.policy_coverage
+        existing_items = (
+            existing_cov.items if existing_cov is not None else review.rule_coverage
+        )
+        preserved_na: Set[str] = set()
+        if existing_cov is not None:
+            preserved_na.update(r.upper() for r in existing_cov.not_applicable_rules if r)
+        preserved_eval_map: Dict[str, List[str]] = {}
+        incomplete_rule_ids = {
+            f.rule_id.upper()
+            for f in review.findings
+            if f.rule_id and f.finding_status == FindingStatus.INCOMPLETE
+        }
+        for item in existing_items:
+            rid = item.rule_id.upper()
+            if item.coverage_state == "NOT_APPLICABLE":
+                preserved_na.add(rid)
+            if item.evaluated_constraints and rid not in incomplete_rule_ids:
+                preserved_eval_map[rid] = list(item.evaluated_constraints)
+
         coverage = check_policy_coverage(
             review.playbook_snapshot,
             findings=review.findings,
+            evaluated_constraints_map=preserved_eval_map,
+            not_applicable_rule_ids=preserved_na,
         )
         review.policy_coverage = coverage
         review.rule_coverage = coverage.items

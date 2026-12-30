@@ -333,10 +333,14 @@ def test_mandatory_escalation_despite_high_confidence_and_enforced_on_api() -> N
     assert resp_block.status_code == 409
     assert resp_block.json()["detail"]["code"] == "MANDATORY_ESCALATION_REQUIRED"
 
-    # Explicit override allowed
+    # Explicit override with reviewer notes allowed
     resp_ok = client.patch(
         "/api/reviews/rev-fixture/findings/F001",
-        json={"action": "ACCEPT", "confirm_escalation_override": True},
+        json={
+            "action": "ACCEPT",
+            "confirm_escalation_override": True,
+            "reviewer_notes": "Approved for prototype test after finance review.",
+        },
     )
     assert resp_ok.status_code == 200
     assert resp_ok.json()["human_decision"] == "ACCEPTED"
@@ -414,7 +418,15 @@ def test_non_overlapping_edits_conflict_detection_idempotence_edit_reject_reset(
     review = _fixture_review()
 
     # Non-overlapping edits F001 & F002 inside the SAME clause C001 must BOTH apply cleanly!
-    apply_human_decision(review, "F001", HumanDecisionUpdateRequest(action=DecisionAction.ACCEPT, confirm_escalation_override=True))
+    apply_human_decision(
+        review,
+        "F001",
+        HumanDecisionUpdateRequest(
+            action=DecisionAction.ACCEPT,
+            confirm_escalation_override=True,
+            reviewer_notes="Override approved in test fixture.",
+        ),
+    )
     apply_human_decision(review, "F002", HumanDecisionUpdateRequest(action=DecisionAction.ACCEPT))
     preview = build_review_preview(review)
     assert "30 days' prior notice" in preview.revised_text

@@ -99,6 +99,12 @@ def build_proposed_edits(review: ReviewResult) -> Tuple[List[ProposedEdit], List
     for i in range(len(edits)):
         for j in range(i + 1, len(edits)):
             a, b = edits[i], edits[j]
+            # Rejected amendments remain in edits/audit history but do not create active conflicts.
+            if (
+                a.decision_status == HumanDecision.REJECTED
+                or b.decision_status == HumanDecision.REJECTED
+            ):
+                continue
             if _spans_overlap(a, b):
                 cid = f"conf-{a.finding_id.lower()}-{b.finding_id.lower()}"
                 a.conflict_ids.append(cid)
@@ -215,16 +221,27 @@ def apply_human_decision(
                 f"Finding '{finding_id}' has no replacement language to accept.",
             )
 
-        # Enforce mandatory escalation on backend unless explicitly confirmed by reviewer.
+        # Enforce mandatory escalation on backend unless explicitly confirmed with reviewer notes.
         if finding.mandatory_escalation and not payload.confirm_escalation_override:
             raise RedlineConflictError(
                 "MANDATORY_ESCALATION_REQUIRED",
                 (
                     f"Finding '{finding_id}' requires mandatory human escalation before acceptance. "
-                    "Escalate or pass confirm_escalation_override=true after approval."
+                    "Escalate or pass confirm_escalation_override=true with reviewer_notes after approval."
                 ),
                 {"human_review_reasons": finding.human_review_reasons},
             )
+        if finding.mandatory_escalation and payload.confirm_escalation_override:
+            if not (payload.reviewer_notes and payload.reviewer_notes.strip()):
+                raise RedlineConflictError(
+                    "ESCALATION_OVERRIDE_NOTES_REQUIRED",
+                    (
+                        f"Overriding mandatory escalation on '{finding_id}' requires non-empty "
+                        "reviewer_notes explaining the rationale. Prototype overrides do not "
+                        "constitute authenticated organizational approval."
+                    ),
+                    {"finding_id": finding_id, "field": "reviewer_notes"},
+                )
 
         # Validate replacement before accepting.
         val_report = validate_redline(

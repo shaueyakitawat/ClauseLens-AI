@@ -31,7 +31,7 @@ Use the supplied agreement with the original playbook. Check the evidence and de
 backend\.venv\Scripts\python.exe -m pytest backend\tests -q --rootdir=backend
 ```
 
-**Latest Result:** `92 passed, 0 failed, 2 warnings` — includes:
+**Latest Result:** `95 passed, 0 failed, 2 warnings` — includes:
 - Phase 1–3 tests: `42` passed
 - Escalation triage tests (`test_escalation_triage.py`): `8` passed
 - Coverage reconciliation & recovery reliability tests (`test_coverage_reliability.py`): `9` passed
@@ -39,6 +39,7 @@ backend\.venv\Scripts\python.exe -m pytest backend\tests -q --rootdir=backend
 - Offline resilience, trace cleanup, error normalization & graceful degradation tests (`test_resilience.py`): `5` passed
 - Context-aware redline validation tests (`test_context_redline_validation.py`): `6` passed
 - Groq semantic fallback, synthesis tolerance & unit normalization tests (`test_groq_fallback.py`, covering cases 1–14): `10` test functions passed
+- Audit regression fixes (`test_audit_fixes.py`: coverage preservation across decisions, rejected overlap cleanup, escalation override notes): `3` passed
 
 ## Controlled Live Groq Fallback Integration Test (Gemini 503 SIMULATED)
 

@@ -177,3 +177,16 @@ Genuine issues encountered and resolved across Phases 1–3 of ClauseLens AI.
   3. Added `normalize_measurement_unit` in `obligation_types.py`, wired into `clause_extractor.py` and `rule_evaluator.py` (using `effective_unit` for quote verification).
   4. Added optional synthesis-failure tolerance in `orchestrator.py` so completed native Gemini tool calls survive optional post-tool synthesis outages.
 - **Live Verification (`SIMULATED` Gemini 503 → REAL Groq `openai/gpt-oss-120b`):** Completed in **`4.13 s`**, `STATUS=COMPLETED`, `COVERAGE=7/7`, `0` errors, `6,558` total tokens, `8` findings all tagged `GROQ_SEMANTIC_FALLBACK`. Independent safeguards rejected an imprecise Groq quote and invalid replacement on `R003_C1` (`ev_ver=False`, `rep=INVALID`, `MANDATORY_ESCALATION` safety check) while preserving `R006_C1` playbook escalation and `R001_C1` `3 months <= 12 -> PASS`.
+
+## Independent Repository Audit Fixes
+
+### 21. Policy Coverage Regression After Human Decisions (`refresh_review_metrics`)
+- **Problem:** Calling `refresh_review_metrics()` after an unrelated reviewer action (`ACCEPT`, `REJECT`, `EDIT`, `RESET`) invoked `check_policy_coverage(playbook, findings=review.findings)` without preserving prior `not_applicable_rule_ids` or `evaluated_constraints_map`, turning validated `NOT_APPLICABLE` rules (e.g., auto-renewal absent) into `UNEVALUATED`.
+- **Fix:** Updated `refresh_review_metrics()` in `backend/app/services/review_service.py` to preserve prior `NOT_APPLICABLE` rules and evaluated constraints (while excluding genuinely `INCOMPLETE` findings so incomplete evaluations are never promoted).
+
+### 22. Rejected Overlapping Edits Remained Active Conflicts (`build_proposed_edits`)
+- **Problem:** `build_proposed_edits()` checked pairwise overlaps across all edits including `HumanDecision.REJECTED`, leaving an active overlapping conflict after one of two conflicting amendments was rejected.
+- **Fix:** Skipped `HumanDecision.REJECTED` edits during active conflict detection in `backend/app/services/redline_service.py` while keeping rejected edits in `proposed_edits`/audit history and keeping underlying policy deviations unresolved. `ACCEPTED` vs `PENDING` conflicts remain active, two `ACCEPTED` overlaps remain blocked, and `RESET` restores conflict detection.
+
+### 23. Escalation Override Notes Enforced on Backend (`apply_human_decision`)
+- **Fix:** Required non-empty `reviewer_notes` on `ACCEPT` with `confirm_escalation_override=true` for mandatory-escalation findings in `backend/app/services/redline_service.py` (HTTP `409`, `ESCALATION_OVERRIDE_NOTES_REQUIRED`). Updated existing override fixtures in `test_phase3.py` and added 3 regression tests in `backend/tests/test_audit_fixes.py` (`95 passed, 0 failed`).
