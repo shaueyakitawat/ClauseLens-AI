@@ -1,60 +1,68 @@
-# ClauseLens AI — Architecture
+# ClauseLens architecture
 
-## Overview
+[Setup and sample walkthrough](../README.md) · [Test record](TEST_CASES.md) · [Debugging log](DEBUG_LOG.md)
 
-ClauseLens AI is a modular, single-service enterprise contract review application separating deterministic policy validation from Gemini-driven semantic extraction, native tool calling, and legal-risk analysis.
+The unit of work is one review of a document against an active playbook snapshot. React submits the review and polls for its status and trace. FastAPI runs the pipeline and persists review state in SQLite. Vite proxies requests in development. In a single-service build, FastAPI serves `frontend/dist` alongside the API.
 
-- **Development Mode:** React/Vite dev server (`:5173`) proxying `/api/*` to FastAPI (`:8000`).
-- **Deployment Mode:** FastAPI serves the compiled React bundle from `frontend/dist` alongside `/api/*` (unknown `/api/*` routes still return JSON `404`).
-
-## Implemented Phase 2 End-to-End Pipeline
+## Review flow
 
 ```mermaid
 flowchart TD
-    In["Contract Input<br/>(Text / TXT / PDF / DOCX)"] --> Parse["document_parser<br/>(PyMuPDF lazy + pypdf fallback,<br/>python-docx w/ tables, offsets)"]
-    Parse --> Extract["clause_extractor Agent<br/>(Gemini Structured Output)"]
-    Extract --> QuoteVerify1["evidence_validator<br/>(Python quote & offset match)"]
-    QuoteVerify1 --> Orch["orchestrator Agent<br/>(Native Gemini Function Calling,<br/>max 4 rounds, strict allowlist)"]
-    Orch --> T1["lookup_playbook_rules<br/>(Session-bound active playbook)"]
-    Orch --> T2["evaluate_numeric_constraints<br/>(Server-side thresholds only)"]
-    Orch --> T3["get_clause_evidence<br/>(Active document only)"]
-    Orch --> T4["check_policy_coverage<br/>(Constraint-level tracking)"]
-    T1 & T2 & T3 & T4 --> Semantic["semantic_reviewer Agent<br/>(Batched findings & replacement prose)"]
-    Semantic --> Redline["redline_generator<br/>(Vague-advice filter & target check)"]
-    Redline --> DetCheck["Deterministic Consistency Check<br/>(Flags model vs. tool contradictions)"]
-    DetCheck --> Uncert["uncertainty_engine<br/>(Confidence vs. Severity vs. Escalation)"]
-    Uncert --> Cov["Independent check_policy_coverage"]
-    Cov --> Trace["TraceService + SessionStore<br/>(Real chronological events & tokens)"]
+    A[Text, PDF or DOCX] --> B[Parse document and preserve source spans]
+    B --> C[Gemini extracts obligations]
+    C --> D[Gemini requests tools]
+    D --> E[Python validates arguments and executes tools]
+    E -->|Tool results within round limit| D
+    E --> F[Semantic review with verified context]
+    F -->|Success| G[Reconcile rules and check evidence]
+    F -->|Eligible error and fallback enabled| H[Groq semantic review]
+    H -->|Valid structured result| G
+    G --> I[Validate redlines and route decisions]
+    I --> J[Reviewer inspects changes]
+    J --> K[Preview and export accepted edits]
 ```
 
-## Model-Controlled vs. Backend-Controlled Steps
+The diagram shows the successful path and optional secondary provider. The [review service](../backend/app/services/review_service.py) also handles interrupted reviews. The sections below explain what survives each failure.
 
-- **Model-Controlled (`GEMINI_REQUESTED` / structured agents):**
-  - Factual extraction of parties, obligations, units, conditions, and ambiguity notes.
-  - Deciding which allowlisted internal tools to invoke and with what arguments during the bounded orchestration loop.
-  - Semantic legal interpretation of mutual vs. unilateral rights, ownership, secondary data use, jurisdiction neutrality, missing conditions, and drafting concrete replacement prose.
-- **Backend-Controlled (`DETERMINISTIC_VALIDATOR` / `ORCHESTRATOR` / `FALLBACK`):**
-  - Document parsing, file-size/type enforcement, `OCR_REQUIRED` rejection, and original-text offset segmentation.
-  - Source quotation verification (`verify_source_quote`) — LLM-invented offsets are never trusted.
-  - Authoritative playbook lookup (bound server-side; disabled rules excluded) and deterministic numeric evaluation (`gte`, `lte`, `eq`, `required`) with no silent unit conversions (`business_days` vs `calendar_days`).
-  - Tool allowlist enforcement (unknown tool names blocked and logged).
-  - Contradiction detection between Gemini findings and deterministic tool results.
-  - Final `confidence_level` (`HIGH` / `MEDIUM` / `LOW` / `UNDETERMINED`) and three separate flags: `finding_reliable`, `suggested_action_permitted`, `human_approval_mandatory`.
-  - Policy coverage accounting, deduplication, and summary metric computation.
-  - Explicit `FALLBACK` trace marking if Gemini fails to invoke `lookup_playbook_rules`.
+## Who controls each decision?
 
-## Security & Reliability Guarantees
+Gemini extracts facts and requests tools. The [orchestrator](../backend/app/agents/orchestrator.py) permits up to four tool rounds and restricts dispatch to the registered functions. The backend supplies the active review data. A model request alone is not evidence that a check succeeded.
 
-- `LLM_API_KEY` (with optional `GEMINI_API_KEY` fallback) remains strictly server-side and is redacted from error strings and logs.
-- Contract text is wrapped and treated strictly as **untrusted document data** across all prompts.
-- Transient provider errors (`RATE_LIMIT`, `TIMEOUT`, `NETWORK_FAILURE`) retry at most 2 times with exponential backoff; invalid credentials and unsupported models fail fast.
-- Missing configuration, timeouts, or schema errors return explicit `FAILED` / `PARTIAL` review states — never silent compliance.
-- Execution traces record only safe factual summaries, durations, execution sources, and actual API token usage — never private chain-of-thought.
+| Callable tool | Purpose |
+| --- | --- |
+| `lookup_playbook_rules` | Retrieve enabled policies and constraints from the active playbook. |
+| `get_clause_evidence` | Look up supporting contract passages for the review. |
+| `evaluate_numeric_constraints` | Compare compatible obligations with policy thresholds and units. |
+| `check_policy_coverage` | Identify rules and constraints that still require attention. |
 
-## Current Limitations (Addressed in Phase 3)
+The backend also runs independent checks. [Reconciliation](../backend/app/services/reconciliation_service.py) checks model claims of non-applicability against available evidence and tool results. An omitted policy can trigger a targeted recovery pass. Unresolved evaluation gaps stay visible.
 
-- `PATCH /api/reviews/{review_id}/findings/{finding_id}` and `POST /api/reviews/{review_id}/export` remain HTTP `501` placeholders until Phase 3.
-- Scanned image-only PDFs return `OCR_REQUIRED` (`HTTP 422`); OCR is out of scope.
-- PyMuPDF native DLLs require the Windows Visual C++ Redistributable; when absent, pure-Python `pypdf` is used automatically.
-- Session state is in-memory behind `SessionStore` (resets on backend restart).
-- Frontend remains the Phase 1 foundation connectivity UI until Phase 3 builds the full redline & trace workspace.
+### Example of a tool argument error
+
+A term of 12 months, a renewal notice of 10 days and a termination notice of 7 days occur together in the sample. A unit check alone cannot distinguish the two notice periods. The evaluator checks the obligation type and source evidence. When a mapping is rejected, automatic recovery requires a single verified compatible alternative. See the [mapping tests](../backend/tests/test_obligation_mapping.py).
+
+## Redlines and reviewer decisions
+
+The [validator](../backend/app/tools/redline_validator.py) checks the source target and the obligation being changed. Changing a payment period in a sentence with a termination notice must not satisfy the termination rule. The [regression tests](../backend/tests/test_context_redline_validation.py) exercise these cases.
+
+The [uncertainty engine](../backend/app/tools/uncertainty_engine.py) separates evidence confidence, issue severity and decision authority. A verified payment amendment can still require escalation. An unclear liability scope can require human judgment even when its arithmetic passes.
+
+The [decision service](../backend/app/services/redline_service.py) applies accepted, non-overlapping edits against immutable source offsets. A stale document hash or overlapping accepted spans can block the operation. Reviewer acceptance and independent post-edit resolution are separate fields. Reviewer identity and external approval authority are not authenticated in this prototype.
+
+## Failure boundaries
+
+| Failure | Behaviour |
+| --- | --- |
+| Initial extraction fails before meaningful evidence exists | Report failure. Groq does not substitute for initial extraction. |
+| Optional synthesis fails after tools completed | Preserve available artifacts and continue when sufficient. |
+| Eligible transient semantic error | If configured, pass the necessary context to [Groq](../backend/app/services/groq_service.py). Apply structured validation and the same downstream checks. |
+| Semantic review remains unavailable | Preserve meaningful verified checks as a partial result. Unavailable interpretation remains incomplete. If nothing useful survives, mark the review failed. |
+| A model supplies a quotation that cannot be verified | Withhold automatic suggestion and surface the evidence problem. |
+
+A retry from the partial-review screen creates a new review. The failed stage and trace distinguish a provider failure from a policy deviation. For model attribution during fallback, inspect the provider events in the trace, since aggregate metadata can retain the primary model name.
+
+## Client and storage
+
+The [Intelligence view](../frontend/src/components/intelligence/ContractIntelligence.tsx) derives its scorecard, relationships, amendment impact, readiness and bounded consistency checks from review and preview data. Switching tabs needs no new inference. The checks cover comparable extracted obligations and cannot prove the absence of all contradictions.
+
+[SQLite storage](../backend/app/services/sqlite_store.py) preserves review state across local process restarts. It does not turn an in-process task into a durable job queue. A deployment with ephemeral storage can lose reviews on host replacement. See [settings](../backend/app/config.py) for storage, provider and retention configuration.
